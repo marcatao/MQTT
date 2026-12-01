@@ -53,7 +53,7 @@ from . import estilo, tempo
 from . import vigia as vigia_mod
 from .apontamentos import PainelApontamentos
 from .clientes import PainelClientes
-from .credenciais import CofreSenhas
+from .credenciais import SERVICO_MQTT, CofreMemoria, CofreSenhas
 from .erros import JanelaErros
 from .mosquitto import ConsoleMosquitto, PainelMosquitto
 from .recursos import icone_app, icone_olho, pixmap_app
@@ -86,6 +86,11 @@ ESPERA_CANCELAR_MS = 3000
 TEMPO_ENCERRAR_S = 8.0  # a última gravação pode levar até timeout_conexao (5 s)
 ESPERA_DEFINIR_SQL_MS = 600
 TIQUE_MS = 1000  # contagem regressiva, virada do dia e vigia
+AVISO_MQTT_SEM_SENHA = ("Broker com usuário sem senha salva: marque 'Lembrar senha' no cartão Broker MQTT para "
+                        "reconectar sozinho. Conectando sem senha.")
+AVISO_MQTT_LEMBRAR = ("Para o reinício automático reconectar no broker com usuário, marque 'Lembrar senha' no "
+                      "cartão Broker MQTT.")
+DICA_LOGIN_MQTT = "Deixe em branco se o broker aceita conexão anônima."
 AVISO_LEMBRAR_SENHA = "Para o reinício automático continuar gravando no banco, marque Lembrar senha."
 AVISO_SEM_SENHA = ("Senha do SQL Server não salva: digite a senha e marque Lembrar senha para gravar no banco "
                    "automaticamente. Até lá as leituras vão para a contingência.")
@@ -185,6 +190,7 @@ class JanelaPrincipal(QMainWindow):
         settings: QSettings | None = None,
         tema: str | None = None,
         cofre: CofreSenhas | None = None,
+        cofre_mqtt: CofreSenhas | None = None,
         parent: QWidget | None = None,
         relogio: Callable[[], float] | None = None,
         iniciar_processo: Callable[[vigia_mod.Comando], bool] | None = None,
@@ -196,6 +202,8 @@ class JanelaPrincipal(QMainWindow):
     ):
         """`tema`: None segue o sistema; "claro" ou "escuro" força um deles.
         `cofre`: onde guardar a senha do SQL (padrão: keyring); testes passam um falso.
+        `cofre_mqtt`: onde guardar a senha do broker (padrão: keyring, serviço "MQTT Broker"). Se só `cofre` for
+        injetado (testes), usa um cofre em memória para nunca tocar o keyring real.
         `relogio` (epoch em s), `iniciar_processo` e `sair`: injetáveis para testar o vigia e o reinício.
         `console_mosquitto`: processo da aba Mosquitto (padrão: criado com `config.mosquitto`). A janela NÃO o
         inicia sozinha: quem abre o programa chama `iniciar_mosquitto_ao_abrir()` (app/main.py).
@@ -206,6 +214,10 @@ class JanelaPrincipal(QMainWindow):
         self.config = config
         self.settings = settings if settings is not None else configuracoes_padrao()
         self.cofre = cofre if cofre is not None else CofreSenhas()
+        if cofre_mqtt is not None:
+            self.cofre_mqtt = cofre_mqtt
+        else:
+            self.cofre_mqtt = CofreMemoria() if cofre is not None else CofreSenhas(SERVICO_MQTT)
         self._tema_forcado = tema
         self._paleta = estilo.CLARA
         self._estado = "desconectado"
@@ -213,6 +225,8 @@ class JanelaPrincipal(QMainWindow):
         self._encerrado = False
         self._testando = False
         self._senha_no_cofre: tuple[str, str] | None = None  # (usuario, senha) já gravados no cofre
+        self._senha_mqtt_no_cofre: tuple[str, str] | None = None  # idem, senha do broker
+        self._lembrava_mqtt = False
         self._relogio = relogio or time.time
         self._iniciar_processo = iniciar_processo or vigia_mod.iniciar_processo
         self._sair = sair or vigia_mod.sair_do_app
@@ -475,6 +489,29 @@ class JanelaPrincipal(QMainWindow):
         self.seletor_qos = SeletorQoS(c)
         self.seletor_qos.setFixedWidth(116)
 
+        self.campo_usuario_mqtt = QLineEdit(c)
+        self.campo_usuario_mqtt.setPlaceholderText("anônimo")
+        self.campo_usuario_mqtt.setToolTip(f"Usuário do broker (password_file do Mosquitto). {DICA_LOGIN_MQTT}")
+        self.campo_usuario_mqtt.setAccessibleName("Usuário do broker")
+
+        self.campo_senha_mqtt = QLineEdit(c)
+        self.campo_senha_mqtt.setEchoMode(QLineEdit.EchoMode.Password)
+        self.campo_senha_mqtt.setPlaceholderText("senha")
+        self.campo_senha_mqtt.setToolTip(
+            f"Senha do usuário do broker. {DICA_LOGIN_MQTT} Não é gravada em arquivo; veja “Lembrar senha”.")
+        self.campo_senha_mqtt.setAccessibleName("Senha do broker")
+        self._acao_olho_mqtt = self.campo_senha_mqtt.addAction(
+            icone_olho(False, "#5B6576"), QLineEdit.ActionPosition.TrailingPosition)
+        self._acao_olho_mqtt.setToolTip("Mostrar senha")
+        self._acao_olho_mqtt.triggered.connect(
+            lambda: self._alternar_visivel(self.campo_senha_mqtt, self._acao_olho_mqtt))
+
+        self.opcao_lembrar_mqtt = QCheckBox("Lembrar senha neste computador", c)
+        self.opcao_lembrar_mqtt.setToolTip(
+            "Guarda a senha do broker no Gerenciador de Credenciais do Windows (necessário para a conexão "
+            "automática e o reinício do vigia).")
+        self.opcao_lembrar_mqtt.setAccessibleName("Lembrar senha do broker")
+
         self.botao_conectar = BotaoPrincipal("Conectar", c)
         self.botao_conectar.clicked.connect(self._alternar)
 
@@ -487,8 +524,21 @@ class JanelaPrincipal(QMainWindow):
         g.addWidget(_rotulo("QoS", self.seletor_qos, c), 3, 1)
         g.addWidget(self.campo_topico, 4, 0)
         g.addWidget(self.seletor_qos, 4, 1)
-        g.addItem(_espaco(10), 5, 0)
-        g.addWidget(self.botao_conectar, 6, 0, 1, 2)
+        g.addItem(_espaco(6), 5, 0)
+        # Usuário e senha lado a lado, cada um com metade da largura (a coluna da porta é estreita demais).
+        login = QGridLayout()
+        login.setHorizontalSpacing(12)
+        login.setVerticalSpacing(6)
+        login.addWidget(_rotulo("Usuário", self.campo_usuario_mqtt, c), 0, 0)
+        login.addWidget(_rotulo("Senha", self.campo_senha_mqtt, c), 0, 1)
+        login.addWidget(self.campo_usuario_mqtt, 1, 0)
+        login.addWidget(self.campo_senha_mqtt, 1, 1)
+        login.addWidget(self.opcao_lembrar_mqtt, 2, 0, 1, 2)
+        login.setColumnStretch(0, 1)
+        login.setColumnStretch(1, 1)
+        g.addLayout(login, 6, 0, 1, 2)
+        g.addItem(_espaco(10), 7, 0)
+        g.addWidget(self.botao_conectar, 8, 0, 1, 2)
         g.setColumnStretch(0, 1)
         c.corpo.addLayout(g)
 
@@ -498,7 +548,7 @@ class JanelaPrincipal(QMainWindow):
         self.erro_validacao.hide()
         c.corpo.addWidget(self.erro_validacao)
 
-        for campo in (self.campo_broker, self.campo_topico):
+        for campo in (self.campo_broker, self.campo_topico, self.campo_usuario_mqtt, self.campo_senha_mqtt):
             campo.returnPressed.connect(self._enter)
             campo.textEdited.connect(self._limpar_validacao)
         self.campo_porta.lineEdit().returnPressed.connect(self._enter)
@@ -592,7 +642,7 @@ class JanelaPrincipal(QMainWindow):
 
     def _montar_teclado(self) -> None:
         ordem = [self.campo_broker, self.campo_porta, self.campo_topico, *self.seletor_qos.botoes,
-                 self.botao_conectar, self.campo_servidor, self.campo_banco, *self.seletor_autenticacao.botoes,
+                 self.campo_usuario_mqtt, self.campo_senha_mqtt, self.opcao_lembrar_mqtt, self.botao_conectar, self.campo_servidor, self.campo_banco, *self.seletor_autenticacao.botoes,
                  self.campo_usuario, self.campo_senha, self.opcao_lembrar, *self.seletor_cripto.botoes,
                  self.opcao_confiar, self.botao_testar, self.abas.tabBar(), self.logs.botao_limpar,
                  self.logs.botao_copiar, self.logs.botao_salvar, self.logs.caixa,
@@ -618,6 +668,21 @@ class JanelaPrincipal(QMainWindow):
         self.campo_porta.setValue(_int(s.value("mqtt/porta", m.porta), m.porta))
         self.campo_topico.setText(str(s.value("mqtt/topico", m.topico) or m.topico))
         self.seletor_qos.definir(_int(s.value("mqtt/qos", m.qos), m.qos))
+        usuario_mqtt = str(s.value("mqtt/usuario", m.usuario) or "").strip()
+        self.campo_usuario_mqtt.setText(usuario_mqtt)
+        lembrar_mqtt = _bool(s.value("mqtt/lembrar_senha"), False)
+        self._lembrava_mqtt = lembrar_mqtt
+        self.opcao_lembrar_mqtt.setChecked(lembrar_mqtt)
+        # Senha do broker: cofre do sistema (se lembrada) ou, na falta, o config.toml local. Nunca QSettings.
+        senha_mqtt = m.senha or ""
+        if lembrar_mqtt and usuario_mqtt:
+            salva, erro = self.cofre_mqtt.ler(usuario_mqtt)
+            if erro:
+                self._log_local("AVISO", f"Não foi possível ler a senha salva do broker ({erro}). Digite a senha.")
+            elif salva is not None:
+                senha_mqtt = salva
+                self._senha_mqtt_no_cofre = (usuario_mqtt, salva)
+        self.campo_senha_mqtt.setText(senha_mqtt)
 
         q = self.config.sqlserver
         self.campo_servidor.setText(str(s.value("sql/servidor", q.servidor) or ""))
@@ -651,6 +716,9 @@ class JanelaPrincipal(QMainWindow):
         s.setValue("mqtt/porta", self.campo_porta.value())
         s.setValue("mqtt/topico", self.campo_topico.text().strip())
         s.setValue("mqtt/qos", self.seletor_qos.valor())
+        s.setValue("mqtt/usuario", self.campo_usuario_mqtt.text().strip())
+        s.setValue("mqtt/lembrar_senha", self.opcao_lembrar_mqtt.isChecked())
+        s.remove("mqtt/senha")  # garantia: a senha do broker nunca fica no QSettings
         s.setValue("sql/servidor", self.campo_servidor.text().strip())
         s.setValue("sql/banco", self.campo_banco.text().strip())
         s.setValue("sql/autenticacao_windows", bool(self.seletor_autenticacao.valor()))
@@ -662,6 +730,36 @@ class JanelaPrincipal(QMainWindow):
         s.setValue("janela/geometria", self.saveGeometry())
         s.sync()
         self._sincronizar_cofre()
+        self._sincronizar_cofre_mqtt()
+
+    def _sincronizar_cofre_mqtt(self) -> None:
+        """Senha do broker no keyring (serviço "MQTT Broker", conta = usuário MQTT) só com "Lembrar senha"."""
+        usuario = self.campo_usuario_mqtt.text().strip()
+        senha = self.campo_senha_mqtt.text()
+        lembrar = self.opcao_lembrar_mqtt.isChecked()
+        anterior = self._senha_mqtt_no_cofre
+        if lembrar and usuario and senha:
+            if anterior != (usuario, senha):
+                if anterior and anterior[0] != usuario:
+                    self.cofre_mqtt.apagar(anterior[0])
+                erro = self.cofre_mqtt.salvar(usuario, senha)
+                if erro:
+                    self._log_local("AVISO", f"Não foi possível guardar a senha do broker no cofre do sistema ({erro}).")
+                    self._senha_mqtt_no_cofre = None
+                else:
+                    self._senha_mqtt_no_cofre = (usuario, senha)
+        elif not lembrar and (anterior or self._lembrava_mqtt):
+            for alvo in {u for u in (usuario, anterior[0] if anterior else "") if u}:
+                erro = self.cofre_mqtt.apagar(alvo)
+                if erro:
+                    self._log_local("AVISO", f"Não foi possível apagar a senha do broker do cofre do sistema ({erro}).")
+            self._senha_mqtt_no_cofre = None
+        self._lembrava_mqtt = lembrar
+
+    def credenciais_mqtt(self) -> tuple[str, str]:
+        """(usuário, senha) do broker como estão na tela. Usuário vazio = conexão anônima (senha vazia)."""
+        usuario = self.campo_usuario_mqtt.text().strip()
+        return usuario, (self.campo_senha_mqtt.text() if usuario else "")
 
     def _sincronizar_cofre(self) -> None:
         usuario = self.campo_usuario.text().strip()
@@ -813,11 +911,15 @@ class JanelaPrincipal(QMainWindow):
             self._log_local("AVISO", AVISO_SEM_SENHA)
         elif cfg.habilitado:
             self._testar_sql()
-        if not self._conectar(avisar_senha=not sem_senha):
+        usuario_mqtt, senha_mqtt = self.credenciais_mqtt()
+        mqtt_sem_senha = bool(usuario_mqtt) and not senha_mqtt
+        if mqtt_sem_senha:
+            self._log_local("AVISO", AVISO_MQTT_SEM_SENHA)
+        if not self._conectar(avisar_senha=not sem_senha, avisar_senha_mqtt=not mqtt_sem_senha):
             self._log_local("AVISO", f"Conexão automática não iniciada: {self.erro_validacao.text()} "
                                      "Corrija e clique em Conectar.")
 
-    def _conectar(self, avisar_senha: bool = True) -> bool:
+    def _conectar(self, avisar_senha: bool = True, avisar_senha_mqtt: bool = True) -> bool:
         """Valida os campos e pede a conexão ao bridge. Devolve False se a validação falhar."""
         broker = self.campo_broker.text().strip()
         topico = self.campo_topico.text().strip()
@@ -837,7 +939,11 @@ class JanelaPrincipal(QMainWindow):
         self._atualizar_tempo()
         if avisar_senha and self.vigia.ligado and self._precisa_lembrar_senha():
             self._log_local("AVISO", AVISO_LEMBRAR_SENHA)
-        self.bridge.conectar(broker, porta, topico, qos)
+        usuario_mqtt, senha_mqtt = self.credenciais_mqtt()
+        if (avisar_senha_mqtt and self.vigia.ligado and usuario_mqtt and not self.opcao_lembrar_mqtt.isChecked()
+                and not self.config.mqtt.senha):
+            self._log_local("AVISO", AVISO_MQTT_LEMBRAR)
+        self.bridge.conectar(broker, porta, topico, qos, usuario=usuario_mqtt, senha=senha_mqtt)
         return True
 
     def _precisa_lembrar_senha(self) -> bool:
@@ -874,14 +980,18 @@ class JanelaPrincipal(QMainWindow):
             w.setEnabled(sql_auth)
 
     def _atualizar_icone_olho(self) -> None:
-        oculto = self.campo_senha.echoMode() == QLineEdit.EchoMode.Normal
-        self._acao_olho.setIcon(icone_olho(oculto, self._paleta.texto_sec))
+        for campo, acao in ((self.campo_senha, self._acao_olho), (self.campo_senha_mqtt, self._acao_olho_mqtt)):
+            oculto = campo.echoMode() == QLineEdit.EchoMode.Normal
+            acao.setIcon(icone_olho(oculto, self._paleta.texto_sec))
+
+    def _alternar_visivel(self, campo: QLineEdit, acao) -> None:
+        visivel = campo.echoMode() == QLineEdit.EchoMode.Password
+        campo.setEchoMode(QLineEdit.EchoMode.Normal if visivel else QLineEdit.EchoMode.Password)
+        acao.setToolTip("Ocultar senha" if visivel else "Mostrar senha")
+        self._atualizar_icone_olho()
 
     def _alternar_senha_visivel(self) -> None:
-        visivel = self.campo_senha.echoMode() == QLineEdit.EchoMode.Password
-        self.campo_senha.setEchoMode(QLineEdit.EchoMode.Normal if visivel else QLineEdit.EchoMode.Password)
-        self._acao_olho.setToolTip("Ocultar senha" if visivel else "Mostrar senha")
-        self._atualizar_icone_olho()
+        self._alternar_visivel(self.campo_senha, self._acao_olho)
 
     def _sql_alterado(self, *_args) -> None:
         if not self._testando:
@@ -1072,7 +1182,8 @@ class JanelaPrincipal(QMainWindow):
 
         self.painel_clientes.definir_conectado(estado == "conectado" and self._comandos_disponiveis)
         livre = estado in ("desconectado", "erro")
-        for w in (self.campo_broker, self.campo_porta, self.campo_topico, self.seletor_qos):
+        for w in (self.campo_broker, self.campo_porta, self.campo_topico, self.seletor_qos,
+                  self.campo_usuario_mqtt, self.campo_senha_mqtt, self.opcao_lembrar_mqtt):
             w.setEnabled(livre)
 
         b = self.botao_conectar

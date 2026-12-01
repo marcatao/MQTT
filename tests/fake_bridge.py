@@ -63,6 +63,7 @@ class FakePipelineBridge(QObject):
         self._parar = threading.Event()
         self._thread: threading.Thread | None = None
         self.chamadas: list[tuple] = []
+        self.credenciais_conectar: list[tuple[str | None, str | None]] = []  # (usuario, senha) de cada conectar
         self.sql: SqlServerConfig | None = None
         self.recebidas = self.gravadas = self.erros = 0
         self._visto_em: dict[str, float] = {}
@@ -173,8 +174,11 @@ class FakePipelineBridge(QObject):
 
         threading.Thread(target=trabalho, daemon=True).start()
 
-    def conectar(self, broker: str, porta: int, topico: str, qos: int) -> None:
+    def conectar(self, broker: str, porta: int, topico: str, qos: int,
+                 usuario: str | None = None, senha: str | None = None) -> None:
+        # A tupla de `chamadas` não muda (testes antigos); as credenciais ficam em `credenciais_conectar`.
         self.chamadas.append(("conectar", broker, porta, topico, qos))
+        self.credenciais_conectar.append((usuario, senha))
         self._assinatura = topico
         self._parar_thread()
         self._parar.clear()
