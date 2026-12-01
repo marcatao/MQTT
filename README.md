@@ -114,6 +114,7 @@ pronto para baixar. O número vem da contagem de builds do GitHub, por isso algu
 
 | Versão | Data | Principais melhorias |
 | --- | --- | --- |
+| **v0.1.34** | 01/12/2026 | **Broker com usuário e senha**: o cartão Broker MQTT ganhou **Usuário**, **Senha** e **Lembrar senha** (a senha fica só no Gerenciador de Credenciais do Windows). Necessário quando o Mosquitto tem `allow_anonymous false`; vale também na conexão automática e no reinício do vigia. Em branco = conexão anônima, como antes. |
 | **v0.1.33** | 25/11/2026 | **Até 3 turnos por dia**: o integrador lê os turnos do cadastro da máquina no portal e o intervalo entre turnos (ex.: almoço entre o turno 1 e o 2) vira **96 Fora de turno**, sem contar como parada. Sem turnos no cadastro, vale a jornada antiga. |
 | **v0.1.32** | 23/11/2026 | Quando o IoT corrige um trecho (ex.: **97 Sem resposta** depois que o aparelho voltou) e o apontamento antigo tinha aberto **SS automática**, o integrador pede ao portal para excluí-lo com a SS junto (antes ele ficava no meio da produção). Também encerra um apontamento em aberto que não é o último. |
 | **v0.1.31** | 23/11/2026 | **Só um apontamento em aberto por máquina**: se ficar um apontamento antigo em aberto (manual do portal/app ou do IoT), o integrador o encerra 1 s antes do seguinte a cada ciclo e avisa no log. |
