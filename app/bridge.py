@@ -91,8 +91,11 @@ class PipelineBridge(QObject):
 
         threading.Thread(target=trabalho, name="teste-sql", daemon=True).start()
 
-    def conectar(self, broker: str, porta: int, topico: str, qos: int) -> None:
-        self._pipeline.conectar(broker, porta, topico, qos)
+    def conectar(self, broker: str, porta: int, topico: str, qos: int,
+                 usuario: str | None = None, senha: str | None = None) -> None:
+        """``usuario``/``senha`` do broker (None = os do config.toml; usuário vazio = anônimo). A senha nunca vai
+        para o log."""
+        self._pipeline.conectar(broker, porta, topico, qos, usuario, senha)
 
     def desconectar(self) -> None:
         self._pipeline.desconectar()

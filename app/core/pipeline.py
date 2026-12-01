@@ -523,8 +523,15 @@ class Pipeline:
 
     # ------------------------------------------------------------------------------ API pública
 
-    def conectar(self, broker: str, porta: int, topico: str, qos: int) -> Future:
-        """Não bloqueia. Se já houver conexão, ela é encerrada antes (gravando o último lote)."""
+    def conectar(self, broker: str, porta: int, topico: str, qos: int,
+                 usuario: str | None = None, senha: str | None = None) -> Future:
+        """Não bloqueia. Se já houver conexão, ela é encerrada antes (gravando o último lote).
+
+        ``usuario``/``senha`` (broker com ``allow_anonymous false``): quando informados, valem para esta conexão e as
+        reconexões; ``None`` mantém os do ``config.toml``. Usuário vazio = conexão anônima."""
+        if usuario is not None:
+            self.config.mqtt.usuario = str(usuario).strip()
+            self.config.mqtt.senha = str(senha or "") if self.config.mqtt.usuario else ""
         return self._controle.submit(self._conectar, broker, porta, topico, qos)
 
     def desconectar(self) -> Future:

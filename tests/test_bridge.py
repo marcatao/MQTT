@@ -109,3 +109,23 @@ def test_topicos_por_dispositivo_pelo_bridge(app, tmp_path):
         assert b.topicos_do_dispositivo("Teste_Alumbra")["ack_command"] == "NOVUS/Teste_Alumbra/ack/command"
     finally:
         b.encerrar(2)
+
+
+def test_conectar_repassa_usuario_e_senha_do_broker(monkeypatch):
+    """Broker com allow_anonymous false: a tela passa usuário/senha; None mantém os do config; vazio = anônimo."""
+    from app.config import Config
+    from app.core.pipeline import Pipeline
+
+    chamadas = []
+    monkeypatch.setattr(Pipeline, "_conectar", lambda self, *a: chamadas.append(
+        (self.config.mqtt.usuario, self.config.mqtt.senha)))
+    cfg = Config()
+    cfg.mqtt.usuario, cfg.mqtt.senha = "do_config", "s3nha-config"
+    p = Pipeline(cfg)
+    try:
+        p.conectar("h", 1883, "t/#", 1).result(5)
+        p.conectar("h", 1883, "t/#", 1, "integrador", "s3nha-fake").result(5)
+        p.conectar("h", 1883, "t/#", 1, "", "ignorada").result(5)
+    finally:
+        p.encerrar(2)
+    assert chamadas == [("do_config", "s3nha-config"), ("integrador", "s3nha-fake"), ("", "")]

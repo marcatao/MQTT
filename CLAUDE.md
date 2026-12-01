@@ -202,7 +202,8 @@ class PipelineBridge(QObject):
     def __init__(self, config: Config, parent=None): ...
     def definir_sql(self, sql: SqlServerConfig) -> None: ...   # a GUI chama antes de conectar e quando o usuário altera
     def testar_sql(self, sql: SqlServerConfig) -> None: ...    # não bloqueia; responde em teste_sql_concluido
-    def conectar(self, broker: str, porta: int, topico: str, qos: int) -> None: ...  # não bloqueia
+    def conectar(self, broker: str, porta: int, topico: str, qos: int,
+                 usuario: str | None = None, senha: str | None = None) -> None: ...  # não bloqueia; None = [mqtt] do config
     def desconectar(self) -> None: ...                                              # não bloqueia
     def encerrar(self, timeout: float = 5.0) -> None: ...  # ao fechar a janela: para, grava o último lote, desconecta
     def zerar_contadores(self, device_id: str, canais: list[int]) -> None: ...  # publica reset_counters; não bloqueia
@@ -522,6 +523,16 @@ Especificação completa em `docs/apontamentos_reais.md` (fonte da verdade; cód
   ciclo médio também em ms (`apontamentos_estado.ciclo_medio_ms`, além do `ciclo_medio` em s). Como o `ts_unix` é
   de segundos e as leituras vêm a cada ~10 s, a micro usada é no mínimo 1,5 × o intervalo típico das leituras
   (`limites_efetivos`). Detalhes em `docs/apontamentos_reais.md`.
+
+### Broker com usuário e senha (decidido com o usuário em 01/12/2026)
+
+- O Mosquitto passa a exigir login (`allow_anonymous false` + `password_file C:\Program Files\Mosquitto\passwd`,
+  usuários criados com `mosquitto_passwd`). DigiRail: "Usuário/Senha do Broker" no NXperience.
+- Cartão **Broker MQTT**: campos **Usuário**, **Senha** (mostrar/ocultar) e **Lembrar senha**. Usuário em `QSettings`;
+  senha só no keyring (serviço `"MQTT Broker"`, conta = usuário MQTT), nunca em QSettings, arquivo ou log. Fallback:
+  `[mqtt] usuario/senha` do `config.toml`. Usuário vazio = conexão anônima. As credenciais vão em toda conexão (botão,
+  conexão automática e reinício do vigia). Recusa do broker aparece como "não autorizado (confira usuário/senha…)".
+- Ordem segura: cadastrar usuários e preencher DigiRail + integrador **antes** de desligar o acesso anônimo.
 
 ## Pendências conhecidas
 
