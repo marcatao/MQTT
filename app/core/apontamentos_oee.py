@@ -650,6 +650,12 @@ def do_integrador(apontamento: dict) -> bool:
     return str(apontamento.get("observacao") or "").startswith(MARCA)
 
 
+def iot_editado_por_pessoa(apontamento: dict) -> bool:
+    """Apontamento do IoT que alguém editou no portal/app (marca ``[IoT]`` + ``atualizado_por_id`` preenchido: o
+    integrador nunca grava essa coluna). Os manuais seguem as regras deles (em produção o IoT prevalece)."""
+    return do_integrador(apontamento) and apontamento.get("atualizado_por_id") is not None
+
+
 @dataclass
 class Plano:
     """Ações da reconciliação de uma máquina. Datas em epoch (s, UTC).
@@ -698,7 +704,8 @@ def dividir_nos_cortes(desejados: list[Trecho], cortes: list[int]) -> list[Trech
 def planejar(desejados: list[Trecho], existentes: list[dict], ini: int, agora: int, legendas: LegendasIot,
              op_maquina: int | None, fuso: tzinfo, com_ciclo: bool = False,
              origem: tuple[int | None, str] | None = None, com_ciclos: bool = False,
-             cortes: set[int] | None = None, com_ciclo_ms: bool = False) -> Plano:
+             cortes: set[int] | None = None, com_ciclo_ms: bool = False,
+             preservar_editados: bool = True) -> Plano:
     """Compara os trechos desejados de ``[ini, agora]`` com os apontamentos existentes que cruzam a janela.
 
     ``existentes``: dicts com ``id, legenda_id, inicio, fim, observacao, ordem_producao_id`` (datas em epoch).
@@ -711,7 +718,10 @@ def planejar(desejados: list[Trecho], existentes: list[dict], ini: int, agora: i
       (``inicio``, ``fim`` e legenda novos, OP mantida) e o excedente é excluído; os que faltam são inseridos com a OP
       atual da máquina;
     - legenda trocada pelo operador (não é 2/99/98) num trecho que continua parada é mantida, inclusive na
-      continuação do mesmo trecho depois da meia-noite; se o trecho virou produção, volta para 2.
+      continuação do mesmo trecho depois da meia-noite; se o trecho virou produção, volta para 2;
+    - apontamento do IoT EDITADO por uma pessoa (``[IoT]`` + ``atualizado_por_id``) nunca tem a legenda trocada, em qualquer
+      estado, nem é excluído como sobra quando é ponto de corte (``cortes``); só com ``preservar_editados`` False
+      (Recalcular) ele é refeito como os outros.
     - ``com_ciclo`` (coluna ``ciclo_medio`` existe): inserir/atualizar do integrador levam ``ciclo_medio`` =
       ``Trecho.ciclo``, e o ``ciclo_medio`` diferente também conta como mudança. Manuais aparados e os do integrador
       fechados antes de ``ini`` não mexem no ``ciclo_medio``.
@@ -756,7 +766,9 @@ def planejar(desejados: list[Trecho], existentes: list[dict], ini: int, agora: i
         existente = por_inicio.pop(d.inicio, None)
         parada = d.estado != PRODUZINDO
         legenda = legendas.de(d.estado)
-        if parada and existente is not None and existente["legenda_id"] not in legendas.todas:
+        if preservar_editados and existente is not None and iot_editado_por_pessoa(existente):
+            legenda = existente["legenda_id"]      # editado no portal/app: só o Recalcular muda
+        elif parada and existente is not None and existente["legenda_id"] not in legendas.todas:
             legenda = existente["legenda_id"]
         elif (parada and anterior is not None and anterior[0].estado == d.estado
               and anterior[0].fim is not None and anterior[0].fim + 1 == d.inicio
@@ -1765,7 +1777,8 @@ class ApontamentosOee:
                                                                    else []) \
                 + (["iot_dispositivo_id", "iot_canal"]
                                                                    if e.apont_origem else []) \
-                + (["ciclos"] if e.apont_ciclos else [])
+                + (["ciclos"] if e.apont_ciclos else []) \
+                + (["atualizado_por_id"] if e.apont_atualizado_por else [])
             cur.execute(f"SELECT [id], [legenda_id], [inicio], [fim], [observacao], [ordem_producao_id]"
                         f"{''.join(f', [{c}]' for c in extras_sel)} "
                         f"FROM {A} WITH (UPDLOCK) WHERE [maquina_id] = ? AND [inicio] <= ? "
@@ -1789,9 +1802,14 @@ class ApontamentosOee:
             def em_parada(t: int) -> bool:
                 return any(d.estado != PRODUZINDO and d.inicio <= t and (d.fim is None or t <= d.fim) for d in desejados)
 
+            # Apontamento do IoT EDITADO por uma pessoa no portal/app ([IoT] + atualizado_por_id; pedido do usuário em
+            # 09/12/2026): também é ponto de corte, em qualquer estado, e fica com a legenda dele — antes a legenda do
+            # operador só era mantida se o trecho do IoT começasse no MESMO segundo, e qualquer deslocamento do início
+            # a devolvia para 98. Só o Recalcular (ini_forcado) refaz os editados.
             cortes = {x["inicio"]: x for x in existentes
                       if ini < x["inicio"] <= agora and (eh_troca_de_op(x) or (
-                          ini_forcado is None and not do_integrador(x) and em_parada(x["inicio"])))}
+                          ini_forcado is None and (iot_editado_por_pessoa(x)
+                                                   or (not do_integrador(x) and em_parada(x["inicio"])))))}
             # (o Recalcular continua apagando os manuais do período, como a tela avisa)
             if cortes:
                 desejados = dividir_nos_cortes(desejados, sorted(cortes))
@@ -1811,7 +1829,8 @@ class ApontamentosOee:
                              for t in desejados]
             plano = planejar(desejados, existentes, ini, agora, legendas, m.ordem_producao_id, self._fuso,
                              com_ciclo=com_ciclo, origem=origem, com_ciclos=e.apont_ciclos, cortes=set(cortes),
-                             com_ciclo_ms=com_ciclo and e.apont_ciclo_ms)
+                             com_ciclo_ms=com_ciclo and e.apont_ciclo_ms,
+                             preservar_editados=ini_forcado is None)
             contagem, avisos = self._aplicar(cur, m, plano, todas, agora)
             avisos.extend(self._fechar_abertos_anteriores(cur, m, agora))
             if e.apont_ciclos:

@@ -1945,6 +1945,48 @@ def test_divisao_manual_de_uma_parada_e_mantida_com_a_legenda_do_operador():
     assert not [m for n, m in logs if n == "AVISO"]                                  # nada apagado
 
 
+def test_parada_do_iot_editada_por_pessoa_mantem_a_legenda_mesmo_com_o_inicio_deslocado():
+    """Pedido do usuário em 09/12/2026: o Thiago trocou o 98 do IoT por outro motivo e o integrador voltou para 98,
+    porque o trecho recalculado não começava no MESMO segundo. Editado por uma pessoa = só o Recalcular muda."""
+    b = BancoFalso()
+    b.maquina(1)
+    ligado(b, "DEV1", "chd1_value", HOJE - 3600, T(8) - 20)
+    producao_continua(b, "DEV1", "chd1_value", T(8), T(9))
+    ligado(b, "DEV1", "chd1_value", T(9) + 10, T(10), valor=361)
+    obj, logs, erros, _ = novo(b, T(9, 30))
+    obj._avisar_portal = lambda *a: None
+    obj.executar_ciclo()
+    parada = next(i for i, a in b.dados["apont"].items() if a["fim"] is None)
+    assert b.dados["apont"][parada]["legenda"] == 98
+    # Portal: o Thiago troca o motivo (atualizado_por_id preenchido) e o início ficou 3 s depois do trecho do IoT.
+    inicio = _ep(b.dados["apont"][parada]["inicio"]) + 3
+    b.dados["apont"][parada].update(legenda=SETUP, por=7, inicio=_dt(inicio))
+    obj._relogio.t = T(9, 40)
+    obj.executar_ciclo()
+    assert b.dados["apont"][parada]["legenda"] == SETUP                      # motivo do operador mantido
+    assert _ep(b.dados["apont"][parada]["inicio"]) == inicio
+    assert b.dados["apont"][parada]["por"] == 7
+    # e continua assim nos ciclos seguintes
+    obj._relogio.t = T(9, 50)
+    obj.executar_ciclo()
+    assert b.dados["apont"][parada]["legenda"] == SETUP
+
+
+def test_plano_iot_editado_por_pessoa_nao_muda_a_legenda_nem_em_producao_so_o_recalcular():
+    p = T(8, 10)
+    editado = {**apont(2, SETUP, p, None), "atualizado_por_id": 7}
+    existentes = [apont(1, 2, HOJE, p - 1), editado]
+    d = [Trecho(HOJE, p - 1, PRODUZINDO), Trecho(p, None, PRODUZINDO)]     # o IoT diz que produziu
+    plano = planejar(d, existentes, HOJE, T(9), LEG, None, FUSO, cortes={p})
+    assert not any(x["id"] == 2 for x in plano.atualizar + plano.excluir)  # nada muda no editado
+    assert not plano.inserir
+    # Recalcular (preservar_editados=False): refeito pelo IoT
+    plano = planejar(d, existentes, HOJE, T(9), LEG, None, FUSO, preservar_editados=False)
+    assert [(x["id"], x["legenda_id"]) for x in plano.atualizar if x["id"] == 2] == [(2, 2)]
+    # manual (sem [IoT]) com atualizado_por_id continua seguindo a regra antiga
+    assert not ap.iot_editado_por_pessoa({**apont(3, SETUP, p, None, iot=False), "atualizado_por_id": 7})
+
+
 def test_manual_em_cima_de_producao_continua_coberto_pelo_iot():
     b = BancoFalso()
     b.maquina(1)

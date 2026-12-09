@@ -201,6 +201,11 @@ local** (primeira execução) até agora. Leituras lidas a partir de `início_da
      (atualiza `fim` e `legenda_id`); os que sobram são reaproveitados ou excluídos; os que faltam são inseridos.
      Se o operador trocou a legenda de uma parada (98/99 → Setup, Manutenção...) e o trecho continua sendo parada, a
      legenda do operador é **mantida**; se o trecho virou produção, volta para 2.
+     **Editado por uma pessoa** (09/12/2026): apontamento do IoT com `atualizado_por_id` preenchido (alguém salvou no
+     portal/app) é ponto de corte, como os manuais dentro da parada: o trecho do IoT é dividido no `inicio` dele e
+     a legenda dele **nunca** é trocada pelo integrador (nem se o trecho virar produção) nem ele é excluído como sobra.
+     Antes a legenda só era mantida se o trecho recalculado começasse no MESMO segundo, e um início deslocado a
+     devolvia para 98. Só o **Recalcular** refaz os editados.
    - **Manuais** (sem a marca): o **IoT prevalece**. Manual que cruza um segmento do integrador tem `inicio`/`fim`
      ajustados para fora do trecho; manual inteiramente coberto é excluído. Cada ajuste/exclusão vai para o log
      (AVISO) com máquina, legenda e horário.

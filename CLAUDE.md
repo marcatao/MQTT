@@ -534,6 +534,14 @@ Especificação completa em `docs/apontamentos_reais.md` (fonte da verdade; cód
   conexão automática e reinício do vigia). Recusa do broker aparece como "não autorizado (confira usuário/senha…)".
 - Ordem segura: cadastrar usuários e preencher DigiRail + integrador **antes** de desligar o acesso anônimo.
 
+### Apontamento do IoT editado por uma pessoa (decidido com o usuário em 09/12/2026)
+
+- Um apontamento do IoT (`[IoT]`) que alguém salvou no portal/app (`atualizado_por_id` preenchido) NÃO tem mais a
+  legenda trocada pelo integrador (em qualquer estado) e vira ponto de corte do trecho; só o **Recalcular** o refaz.
+  Causa do erro: a legenda do operador só era mantida se o trecho recalculado começasse no MESMO segundo; um início
+  deslocado fazia o apontamento ser reaproveitado com 98. Manuais (sem `[IoT]`) seguem a regra antiga. Código:
+  `iot_editado_por_pessoa` e `planejar(..., preservar_editados)` em `app/core/apontamentos_oee.py`.
+
 ## Pendências conhecidas
 
 - Índice único `(device_id, ts_unix)` na IOT001 (opcional, decidir com o usuário).
