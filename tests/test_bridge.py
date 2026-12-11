@@ -7,7 +7,7 @@ import time
 import pytest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-QtWidgets = pytest.importorskip("PySide6.QtWidgets")
+QtWidgets = pytest.importorskip("qtpy.QtWidgets")
 
 from app.config import Config, SqlServerConfig  # noqa: E402
 from app.bridge import PipelineBridge  # noqa: E402

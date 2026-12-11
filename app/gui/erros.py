@@ -17,9 +17,9 @@ from datetime import date
 from pathlib import Path
 from typing import Callable, Iterable
 
-from PySide6.QtCore import QAbstractTableModel, QModelIndex, QObject, QSortFilterProxyModel, QTimer, QUrl, Qt
-from PySide6.QtGui import QDesktopServices, QGuiApplication, QKeySequence, QShortcut
-from PySide6.QtWidgets import (
+from qtpy.QtCore import QAbstractTableModel, QModelIndex, QObject, QSortFilterProxyModel, QTimer, QUrl, Qt
+from qtpy.QtGui import QDesktopServices, QGuiApplication, QKeySequence, QShortcut
+from qtpy.QtWidgets import (
     QAbstractItemView,
     QComboBox,
     QDialog,
@@ -302,10 +302,10 @@ class JanelaErros(QDialog):
         self.filtro.setSourceModel(self.modelo)
         self._montar()
 
-        self._timer = QTimer(self)
+        self._timer = QTimer(self)  # lote sob demanda: só arma quando chega um erro
+        self._timer.setSingleShot(True)
         self._timer.setInterval(INTERVALO_LOTE_MS)
         self._timer.timeout.connect(self.descarregar)
-        self._timer.start()
 
     # ----- montagem -----
     def _montar(self) -> None:
@@ -472,6 +472,8 @@ class JanelaErros(QDialog):
         self._pendentes.append(RegistroErro.de_json(texto))
         if len(self._pendentes) >= self.lista.limite:
             self.descarregar()
+        elif not self._timer.isActive():
+            self._timer.start()
 
     def descarregar(self) -> None:
         if not self._pendentes:

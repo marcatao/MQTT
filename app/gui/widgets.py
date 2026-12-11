@@ -7,9 +7,9 @@ from datetime import datetime
 from pathlib import Path
 from typing import Callable
 
-from PySide6.QtCore import QLocale, QModelIndex, QObject, QRectF, QTimer, Signal, Qt
-from PySide6.QtGui import QColor, QFont, QFontMetrics, QGuiApplication, QKeyEvent, QMouseEvent, QPainter, QPen, QTextCharFormat, QTextCursor
-from PySide6.QtWidgets import (
+from qtpy.QtCore import QLocale, QModelIndex, QObject, QRectF, QTimer, Signal, Qt
+from qtpy.QtGui import QColor, QFont, QFontMetrics, QGuiApplication, QKeyEvent, QMouseEvent, QPainter, QPen, QTextCharFormat, QTextCursor
+from qtpy.QtWidgets import (
     QApplication,
     QBoxLayout,
     QButtonGroup,
@@ -77,7 +77,7 @@ def refiltrar(proxy) -> None:
     if hasattr(proxy, "beginFilterChange"):
         proxy.beginFilterChange()
         try:
-            from PySide6.QtCore import QSortFilterProxyModel
+            from qtpy.QtCore import QSortFilterProxyModel
 
             proxy.endFilterChange(QSortFilterProxyModel.Direction.Rows)
         except (AttributeError, TypeError):
@@ -475,11 +475,19 @@ class PainelLogs(Cartao):
         self.corpo.addLayout(faixa)
         self.corpo.addWidget(self.caixa, 1)
 
+        # Lote sob demanda: o timer só arma quando chega linha (parado, não acorda a CPU à toa; servidor 24/7).
+        self._pausado = False
         self._timer = QTimer(self)
+        self._timer.setSingleShot(True)
         self._timer.setInterval(intervalo_ms)
         self._timer.timeout.connect(self.descarregar)
-        self._timer.start()
         self.definir_paleta(CLARA)
+
+    def definir_pausado(self, pausado: bool) -> None:
+        """Janela minimizada: as linhas só se acumulam (até o limite) e entram na caixa ao restaurar."""
+        self._pausado = bool(pausado)
+        if not self._pausado and self._pendentes and not self._timer.isActive():
+            self._timer.start()
 
     def ajustar_chips(self) -> None:
         """Chips lado a lado quando cabem; um embaixo do outro na janela estreita (nada fica cortado).
@@ -510,6 +518,8 @@ class PainelLogs(Cartao):
         """Enfileira uma linha. Seguro para alta frequência: a tela é atualizada em lote pelo QTimer."""
         nivel = (nivel or "INFO").upper()
         self._pendentes.append((hora, nivel, mensagem))
+        if not self._pausado and not self._timer.isActive():
+            self._timer.start()
 
     def adicionar_agora(self, nivel: str, mensagem: str) -> None:
         self.adicionar(datetime.now().strftime("%H:%M:%S"), nivel, mensagem)
@@ -654,11 +664,18 @@ class CaixaConsole(QPlainTextEdit):
             Qt.TextInteractionFlag.TextSelectableByMouse | Qt.TextInteractionFlag.TextSelectableByKeyboard
         )
         self.verticalScrollBar().valueChanged.connect(self._rolagem_mudou)
-        self._timer = QTimer(self)
+        self._pausado = False
+        self._timer = QTimer(self)  # lote sob demanda, como na caixa de atividade
+        self._timer.setSingleShot(True)
         self._timer.setInterval(intervalo_ms)
         self._timer.timeout.connect(self.descarregar)
-        self._timer.start()
         self.definir_paleta(CLARA)
+
+    def definir_pausado(self, pausado: bool) -> None:
+        """Janela minimizada: o texto só se acumula (até o limite) e entra no console ao restaurar."""
+        self._pausado = bool(pausado)
+        if not self._pausado and self._pendentes and not self._timer.isActive():
+            self._timer.start()
 
     # ----- API -----
     def adicionar(self, tipo: str, texto: str) -> None:
@@ -668,6 +685,8 @@ class CaixaConsole(QPlainTextEdit):
             self._pendentes.append(("saida", ""))  # linha em branco antes de um novo prompt, como no cmd
         for linha in str(texto).split("\n"):
             self._pendentes.append((tipo, linha.rstrip("\r")))
+        if not self._pausado and not self._timer.isActive():
+            self._timer.start()
 
     def descarregar(self) -> None:
         if not self._pendentes:

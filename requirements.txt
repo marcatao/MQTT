@@ -1,4 +1,7 @@
+# Versão normal (Windows 10/11): Qt 6 pelo PySide6. A tela importa de qtpy (app/gui/compat.py).
+# Variante Windows Server 2016 (Qt 5.15 / PyQt5): requirements-server2016.txt. Mantenha as demais linhas iguais nos dois.
 PySide6>=6.7
+qtpy>=2.4
 paho-mqtt>=2.1,<3
 orjson>=3.10
 pyodbc>=5.1

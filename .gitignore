@@ -1,8 +1,11 @@
 __pycache__/
 *.pyc
 .venv/
+.venv-server2016/
 build/
+build-server2016/
 dist/
+dist-server2016/
 *.spec
 config.toml
 contingencia/

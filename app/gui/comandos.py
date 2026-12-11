@@ -17,9 +17,9 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Callable, Iterable
 
-from PySide6.QtCore import QEvent, QModelIndex, QPointF, QRectF, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPen, QPolygonF
-from PySide6.QtWidgets import (
+from qtpy.QtCore import QEvent, QModelIndex, QPointF, QRectF, Qt, Signal
+from qtpy.QtGui import QColor, QFont, QFontMetrics, QPainter, QPen, QPolygonF
+from qtpy.QtWidgets import (
     QApplication,
     QCheckBox,
     QDialog,

@@ -15,10 +15,10 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
 
-pytest.importorskip("PySide6")
+pytest.importorskip("qtpy.QtWidgets")
 
-from PySide6.QtCore import QSettings, Qt  # noqa: E402
-from PySide6.QtTest import QTest  # noqa: E402
+from qtpy.QtCore import QSettings, Qt  # noqa: E402
+from qtpy.QtTest import QTest  # noqa: E402
 
 from app.config import Config, MosquittoConfig, carregar  # noqa: E402
 from app.gui.mosquitto import (  # noqa: E402
@@ -392,7 +392,8 @@ def test_fecha_o_mosquitto_ja_aberto_antes_de_iniciar(abrir, monkeypatch):
 
     monkeypatch.setattr(mod, "fechar_anteriores", fechador)
     janela, console, painel = abrir()
-    assert chamadas == [("mosquitto.exe", set())]        # antes de iniciar, sem processo próprio a poupar
+    # antes de iniciar (numa thread de trabalho: tasklist/taskkill não travam a tela), sem processo próprio a poupar
+    assert esperar(lambda: chamadas == [("mosquitto.exe", set())], 5)
     assert esperar(lambda: console.estado == "rodando", 5)
     assert "mosquitto.exe já estava aberto (PID 4321): fechado antes de iniciar." in _texto(painel)
 

@@ -10,12 +10,12 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
 
-pytest.importorskip("PySide6")
+pytest.importorskip("qtpy.QtWidgets")
 pytest.importorskip("amqtt.broker")
 
 import json  # noqa: E402
 
-from PySide6.QtCore import QSettings  # noqa: E402
+from qtpy.QtCore import QSettings  # noqa: E402
 
 from app.bridge import PipelineBridge  # noqa: E402
 from app.config import Config  # noqa: E402

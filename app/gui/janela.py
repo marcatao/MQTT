@@ -28,9 +28,9 @@ import time
 from datetime import date, datetime
 from typing import Any, Callable
 
-from PySide6.QtCore import QSettings, QTimer, Qt
-from PySide6.QtGui import QCloseEvent, QColor, QGuiApplication, QIcon, QKeySequence, QPainter, QPixmap, QShortcut
-from PySide6.QtWidgets import (
+from qtpy.QtCore import QEvent, QSettings, QTimer, Qt
+from qtpy.QtGui import QCloseEvent, QColor, QGuiApplication, QIcon, QKeySequence, QPainter, QPixmap, QShortcut
+from qtpy.QtWidgets import (
     QApplication,
     QCheckBox,
     QGridLayout,
@@ -49,12 +49,13 @@ from PySide6.QtWidgets import (
 
 from app.config import Config, MosquittoConfig, SqlServerConfig
 
-from . import estilo, tempo
+from . import compat, estilo, tempo
 from . import vigia as vigia_mod
 from .apontamentos import PainelApontamentos
 from .clientes import PainelClientes
 from .credenciais import SERVICO_MQTT, CofreMemoria, CofreSenhas
 from .erros import JanelaErros
+from .inicializacao_windows import InicializacaoWindows
 from .mosquitto import ConsoleMosquitto, PainelMosquitto
 from .recursos import icone_app, icone_olho, pixmap_app
 from .widgets import (
@@ -71,12 +72,16 @@ from .widgets import (
 TITULO = "Integrador Alumbra MQTT + SQL + Mosquitto"
 
 
-def titulo_com_versao(versao: str | None = None) -> str:
-    """Nome do programa seguido da versão (ex.: "... Mosquitto v0.1.23"); sem versão, só o nome."""
+def titulo_com_versao(versao: str | None = None, variante: str | None = None) -> str:
+    """Nome do programa seguido da versão e da variante (ex.: "... Mosquitto v0.1.36 (Server 2016)"); sem versão,
+    só o nome. A variante vem de app/variante.py (gravado pelo build_exe.bat server2016)."""
+    from app.variante import VARIANTE
     from app.versao import VERSAO
 
     v = (VERSAO if versao is None else versao).strip()
-    return f"{TITULO} {v}" if v else TITULO
+    var = (VARIANTE if variante is None else variante).strip()
+    texto = f"{TITULO} {v}" if v else TITULO
+    return f"{texto} ({var})" if var else texto
 # Identificadores internos NÃO mudam com o título (senão o usuário perde a senha e os valores salvos).
 ORGANIZACAO = "Alumbra"
 APLICACAO = "MQTT SQL Server"
@@ -199,6 +204,7 @@ class JanelaPrincipal(QMainWindow):
         executor_arp: Callable[[], str] | None = None,
         enderecos_locais: set[str] | None = None,
         ler_erros: Callable[..., list] | None = None,
+        inicializacao: InicializacaoWindows | None = None,
     ):
         """`tema`: None segue o sistema; "claro" ou "escuro" força um deles.
         `cofre`: onde guardar a senha do SQL (padrão: keyring); testes passam um falso.
@@ -208,7 +214,9 @@ class JanelaPrincipal(QMainWindow):
         `console_mosquitto`: processo da aba Mosquitto (padrão: criado com `config.mosquitto`). A janela NÃO o
         inicia sozinha: quem abre o programa chama `iniciar_mosquitto_ao_abrir()` (app/main.py).
         `executor_arp` (devolve o texto do `arp -a`), `enderecos_locais` e `ler_erros` (lê o arquivo de erros do
-        dia): injetáveis para testar a aba Clientes e a janela de erros fora do Windows."""
+        dia): injetáveis para testar a aba Clientes e a janela de erros fora do Windows.
+        `inicializacao`: caixa "Iniciar junto com o Windows" (padrão: registro do Windows; os testes passam um
+        registro falso)."""
         super().__init__(parent)
         self.bridge = bridge
         self.config = config
@@ -247,6 +255,9 @@ class JanelaPrincipal(QMainWindow):
             console_mosquitto.setParent(self)
         self.mosquitto = console_mosquitto
         self._executor_arp = executor_arp
+        self.inicializacao = inicializacao if inicializacao is not None else InicializacaoWindows()
+        self._instancia = None  # InstanciaUnica (app/main.py chama definir_instancia)
+        self._pausado = False   # janela minimizada: tabelas e caixas não redesenham a cada evento
         self._enderecos_locais = enderecos_locais
         pasta_logs = getattr(getattr(config, "gravacao", None), "pasta_logs", "logs") or "logs"
         self.janela_erros = JanelaErros(pasta_logs, self, ler=ler_erros)
@@ -258,13 +269,11 @@ class JanelaPrincipal(QMainWindow):
 
         self._montar()
         self._carregar_valores()
+        self._carregar_inicializacao()
         self._ligar_bridge()
         self._aplicar_tema()
         if tema is None:
-            try:
-                QGuiApplication.styleHints().colorSchemeChanged.connect(lambda *_: self._aplicar_tema())
-            except AttributeError:
-                pass
+            compat.ligar_mudanca_de_tema(self._aplicar_tema)
         self._atualizar_autenticacao()
         self._aplicar_estado("desconectado", "")
         self._atualizar_tempo()
@@ -436,6 +445,10 @@ class JanelaPrincipal(QMainWindow):
         titulos.setSpacing(0)
         titulo = QLabel(titulo_com_versao(), raiz)
         titulo.setObjectName("titulo")
+        # Com a versão e a variante ("v0.1.40 (Server 2016)") o título não cabe na janela estreita: quebra a linha.
+        titulo.setWordWrap(True)
+        titulo.setMinimumWidth(240)
+        titulo.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         sub = QLabel("Recebe as leituras dos dispositivos via MQTT e grava no SQL Server, "
                      "e mostra o broker Mosquitto local.", raiz)
         sub.setObjectName("subtitulo")
@@ -449,9 +462,19 @@ class JanelaPrincipal(QMainWindow):
         self.detalhe_status.setObjectName("detalheStatus")
         self.detalhe_status.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         self.detalhe_status.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        # "Iniciar junto com o Windows": opção do programa (não da conexão), ao lado do status, visível em todas
+        # as abas e sem ocupar altura da coluna de configuração.
+        self.opcao_iniciar_windows = QCheckBox(self.TEXTO_INICIAR_WINDOWS, raiz)
+        self.opcao_iniciar_windows.setObjectName("opcaoIniciarWindows")
+        self.opcao_iniciar_windows.setAccessibleName("Iniciar junto com o Windows")
+        linha_status = QHBoxLayout()
+        linha_status.setSpacing(16)
+        linha_status.addWidget(self.opcao_iniciar_windows, 0, Qt.AlignmentFlag.AlignVCenter)
+        linha_status.addWidget(self.status, 0, Qt.AlignmentFlag.AlignVCenter)
         lado = QVBoxLayout()
         lado.setSpacing(4)
-        lado.addWidget(self.status, 0, Qt.AlignmentFlag.AlignRight)
+        lado.addLayout(linha_status)
+        lado.setAlignment(linha_status, Qt.AlignmentFlag.AlignRight)
         lado.addWidget(self.detalhe_status, 0, Qt.AlignmentFlag.AlignRight)
         cab.addWidget(self._logo, 0, Qt.AlignmentFlag.AlignTop)
         cab.addLayout(titulos, 1)
@@ -654,7 +677,7 @@ class JanelaPrincipal(QMainWindow):
                  self.painel_clientes.botao_diag,
                  self.painel_clientes.botao_mac, self.painel_clientes.botao_colunas,
                  self.painel_clientes.botao_exportar, self.painel_clientes.opcao_assinantes,
-                 self.painel_clientes.opcao_oee, self.painel_clientes.tabela]
+                 self.painel_clientes.opcao_oee, self.painel_clientes.tabela, self.opcao_iniciar_windows]
         for a, b in zip(ordem, ordem[1:]):
             QWidget.setTabOrder(a, b)
         QShortcut(QKeySequence("Ctrl+L"), self, activated=self.logs.limpar)
@@ -785,6 +808,92 @@ class JanelaPrincipal(QMainWindow):
                     self._log_local("AVISO", f"Não foi possível apagar a senha do cofre do sistema ({erro}).")
             self._senha_no_cofre = None
         self._lembrava = self.opcao_lembrar.isChecked()
+
+    # ================================================================== iniciar com o Windows
+    DICA_INICIAR_WINDOWS = ("Abre o programa sozinho quando você entra no Windows, já conectando e iniciando o "
+                            "Mosquitto. Fica no registro do seu usuário (não precisa de administrador).")
+
+    def _carregar_inicializacao(self) -> None:
+        """Estado da caixa vem do registro (fonte da verdade). Ligado: regrava o caminho do .exe atual."""
+        ini = self.inicializacao
+        caixa = self.opcao_iniciar_windows
+        caixa.blockSignals(True)
+        if ini.disponivel:
+            if ini.atualizar_caminho():
+                self._log_local("INFO", "Iniciar junto com o Windows: caminho do programa atualizado para esta "
+                                        "versão.")
+            caixa.setChecked(ini.ligado())
+            caixa.setEnabled(True)
+            caixa.setToolTip(self.DICA_INICIAR_WINDOWS)
+        else:
+            caixa.setChecked(False)
+            caixa.setEnabled(False)
+            caixa.setToolTip(f"{ini.motivo_indisponivel} {self.DICA_INICIAR_WINDOWS}")
+        caixa.blockSignals(False)
+        caixa.toggled.connect(self._ao_iniciar_windows)
+
+    def _ao_iniciar_windows(self, ligar: bool) -> None:
+        erro = self.inicializacao.definir(ligar)
+        if erro:
+            self._log_local("AVISO", erro)
+        else:
+            self._log_local("INFO", "O programa vai abrir junto com o Windows." if ligar
+                            else "O programa não abre mais junto com o Windows.")
+        real = self.inicializacao.ligado()  # o registro manda (ex.: falhou ao gravar → a caixa volta)
+        if self.opcao_iniciar_windows.isChecked() != real:
+            self.opcao_iniciar_windows.blockSignals(True)
+            self.opcao_iniciar_windows.setChecked(real)
+            self.opcao_iniciar_windows.blockSignals(False)
+
+    # ================================================================== instância única e janela minimizada
+    def definir_instancia(self, instancia) -> None:
+        """`InstanciaUnica` do app/main.py: o programa aberto de novo pede para esta janela aparecer; no reinício
+        do vigia e ao fechar, a trava é solta para a nova instância."""
+        self._instancia = instancia
+        instancia.pedido_mostrar.connect(self.trazer_para_frente)
+
+    def trazer_para_frente(self) -> None:
+        if self.isMinimized():
+            self.showNormal()
+        self.show()
+        self.raise_()
+        self.activateWindow()
+
+    TEXTO_INICIAR_WINDOWS = "Iniciar junto com o Windows"
+    TEXTO_INICIAR_WINDOWS_CURTO = "Iniciar com o Windows"  # janela estreita: o título não fica cortado
+    LARGURA_TEXTO_CURTO = 1120
+
+    def resizeEvent(self, evento) -> None:  # noqa: N802 - API do Qt
+        super().resizeEvent(evento)
+        texto = (self.TEXTO_INICIAR_WINDOWS_CURTO if self.width() < self.LARGURA_TEXTO_CURTO
+                 else self.TEXTO_INICIAR_WINDOWS)
+        if self.opcao_iniciar_windows.text() != texto:
+            self.opcao_iniciar_windows.setText(texto)
+
+    def changeEvent(self, evento) -> None:  # noqa: N802 - API do Qt
+        if evento.type() == QEvent.Type.WindowStateChange:
+            self.definir_pausado(self.isMinimized())
+        super().changeEvent(evento)
+
+    def definir_pausado(self, pausado: bool) -> None:
+        """Minimizada (servidor 24/7, muitas vezes VM sem GPU): Clientes, Apontamentos, Atividade e o console do
+        Mosquitto não redesenham a cada evento; os dados continuam sendo processados e tudo aparece ao restaurar."""
+        pausado = bool(pausado)
+        if pausado == self._pausado:
+            return
+        self._pausado = pausado
+        self.logs.definir_pausado(pausado)
+        self.painel_mosquitto.caixa.definir_pausado(pausado)
+        self.painel_clientes.definir_pausado(pausado)
+        self.painel_apontamentos.definir_pausado(pausado)
+
+    def _liberar_instancia(self) -> None:
+        if self._instancia is not None:
+            self._instancia.liberar()
+
+    def _retomar_instancia(self) -> None:
+        if self._instancia is not None:
+            self._instancia.adquirir(0)
 
     def sql_config(self) -> SqlServerConfig:
         """SqlServerConfig com os campos da tela (tabela, driver e timeout vêm do config)."""
@@ -1148,6 +1257,8 @@ class JanelaPrincipal(QMainWindow):
                 encerrar=self._encerrar_tudo,
                 iniciar=self._iniciar_processo,
                 sair=self._sair,
+                liberar=self._liberar_instancia,
+                retomar=self._retomar_instancia,
             )
         finally:
             QApplication.restoreOverrideCursor()
@@ -1212,6 +1323,8 @@ class JanelaPrincipal(QMainWindow):
     def closeEvent(self, evento: QCloseEvent) -> None:
         if not self._encerrado:
             self._encerrado = True
+            if self._instancia is not None:
+                self._instancia.encerrando = True  # quem abrir agora espera esta fechar, em vez de só mostrá-la
             self.vigia.parar()
             for t in (self._timer_cancelar, self._timer_sql, self._timer_teste, self._timer_tique,
                       self._timer_meia_noite):
@@ -1227,6 +1340,7 @@ class JanelaPrincipal(QMainWindow):
                 self._encerrar_tudo(timeout=TEMPO_ENCERRAR_S)
             finally:
                 QApplication.restoreOverrideCursor()
+        self._liberar_instancia()  # sempre (também depois de um reinício que falhou e deixou a janela aberta)
         super().closeEvent(evento)
 
     @property
@@ -1235,6 +1349,6 @@ class JanelaPrincipal(QMainWindow):
 
 
 def _espaco(altura: int):
-    from PySide6.QtWidgets import QSpacerItem
+    from qtpy.QtWidgets import QSpacerItem
 
     return QSpacerItem(0, altura, QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed)

@@ -11,12 +11,12 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
 
-pytest.importorskip("PySide6")
+pytest.importorskip("qtpy.QtWidgets")
 pytest.importorskip("paho.mqtt")
 
-from PySide6.QtCore import QSettings, Qt  # noqa: E402
-from PySide6.QtWidgets import QDialog  # noqa: E402
-from PySide6.QtTest import QTest  # noqa: E402
+from qtpy.QtCore import QSettings, Qt  # noqa: E402
+from qtpy.QtWidgets import QDialog  # noqa: E402
+from qtpy.QtTest import QTest  # noqa: E402
 
 from app.config import Config  # noqa: E402
 from app.gui.clientes import COL_ACAO, COL_DIAG, COL_NOME, PainelClientes  # noqa: E402
@@ -315,7 +315,7 @@ def test_menu_da_linha_e_botao_topicos_abrem_o_dialogo(cenario):
     assert abertos == ["Teste_Alumbra"]
     # Botão "Tópicos" ao lado de Zerar contadores, na coluna Ação.
     indice = indice_de(painel, "Teste_Alumbra", COL_ACAO)
-    from PySide6.QtWidgets import QStyleOptionViewItem
+    from qtpy.QtWidgets import QStyleOptionViewItem
 
     opcao = QStyleOptionViewItem()
     opcao.initFrom(painel.tabela)

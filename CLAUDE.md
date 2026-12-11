@@ -41,7 +41,8 @@ Regras do orquestrador:
 ## Decisões técnicas
 
 - **Python 3.12+**, Windows 10/11 como alvo. Desenvolvimento pode ser testado em Linux, mas a entrega é Windows.
-- **GUI:** PySide6 (Qt 6), com folha de estilo (QSS) própria e suporte a tema claro/escuro.
+- **GUI:** Qt via `qtpy` (nunca importe `PySide6`/`PyQt5` direto): PySide6 (Qt 6) na versão normal e PyQt5 (Qt 5.15)
+  na variante Windows Server 2016; diferenças entre as duas só em `app/gui/compat.py`. QSS própria, tema claro/escuro.
 - **MQTT:** `paho-mqtt` 2.x (`CallbackAPIVersion.VERSION2`), rede em thread própria (`loop_start`), reconexão
   automática com backoff.
 - **JSON:** `orjson` (mais rápido que `json`); fallback para `json` se não estiver instalado.
@@ -541,6 +542,23 @@ Especificação completa em `docs/apontamentos_reais.md` (fonte da verdade; cód
   Causa do erro: a legenda do operador só era mantida se o trecho recalculado começasse no MESMO segundo; um início
   deslocado fazia o apontamento ser reaproveitado com 98. Manuais (sem `[IoT]`) seguem a regra antiga. Código:
   `iot_editado_por_pessoa` e `planejar(..., preservar_editados)` em `app/core/apontamentos_oee.py`.
+
+### Versão Windows Server 2016, iniciar com o Windows e instância única (decidido com o usuário em 11/12/2026)
+
+- O Qt 6 não abre no Windows Server 2016 (build 1607): "DLL load failed while importing QtCore" (Qt6Core 6.10+ importa
+  `icuuc.dll`, 1703+; o `qwindows.dll` de todo PySide6 para Python 3.12 importa `SetProcessDpiAwarenessContext`, 1703+).
+- Cada release publica **dois .zip** do mesmo programa: `MQTT-SQLServer-windows.zip` (Windows 10 1809+/11, PySide6) e
+  `MQTT-SQLServer-windows-server2016.zip` (PyQt5 5.15.11 + Qt 5.15.2; `requirements-server2016.txt`,
+  `build_exe.bat server2016`, `app/variante.py` gravado no build, título com "(Server 2016)"). Mesmo `.exe`,
+  QSettings e keyring. O CI roda a suíte nas duas bibliotecas. Regras de negócio idênticas.
+- **Iniciar junto com o Windows** (caixa no cabeçalho): valor `Integrador Alumbra MQTT` em
+  `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` = `"<exe>" --auto-conectar` (sem administrador; o registro é a
+  fonte da verdade; caminho regravado a cada abertura). Abre no logon do usuário; para subir sozinho depois de falta de
+  energia, o servidor precisa de login automático do Windows (Sysinternals Autologon).
+- **Uma instância só** (`app/gui/instancia_unica.py`, QLockFile + QLocalServer por usuário): abrir de novo traz a
+  janela existente para a frente; o reinício do vigia libera a trava antes de relançar.
+- Leveza: `fechar_anteriores` fora da thread da GUI, timers de lote só quando há linhas, tabelas não redesenham com a
+  janela minimizada (atualizam ao restaurar).
 
 ## Pendências conhecidas
 

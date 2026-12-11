@@ -152,14 +152,14 @@ def comando_reinicio(frozen: bool | None = None, executavel: str | None = None,
 
 def iniciar_processo(cmd: Comando) -> bool:
     """Abre o processo desacoplado deste (sobrevive ao fim do atual)."""
-    from PySide6.QtCore import QProcess
+    from qtpy.QtCore import QProcess
 
     resultado = QProcess.startDetached(cmd.programa, cmd.argumentos, cmd.pasta)
     return bool(resultado[0] if isinstance(resultado, tuple) else resultado)
 
 
 def sair_do_app() -> None:
-    from PySide6.QtWidgets import QApplication
+    from qtpy.QtWidgets import QApplication
 
     QApplication.quit()
 
@@ -173,10 +173,14 @@ def reiniciar_programa(
     iniciar: Callable[[Comando], bool] = iniciar_processo,
     sair: Callable[[], None] = sair_do_app,
     comando: Comando | None = None,
+    liberar: Callable[[], None] | None = None,
+    retomar: Callable[[], None] | None = None,
 ) -> bool:
     """Registra o motivo (tela + arquivo), salva os campos, encerra o pipeline, abre a nova instância e sai.
 
     `registrar(nivel, mensagem)` escreve na caixa de atividade; o log em arquivo é feito aqui.
+    `liberar()`: solta a trava de instância única ANTES de abrir a nova (senão ela acharia que o programa já está
+    aberto); `retomar()` pega a trava de volta se a nova não abrir.
     Se não conseguir abrir a nova instância, registra o erro e NÃO sai (melhor a janela aberta que nada).
     """
     registrar("ERRO", motivo)
@@ -191,11 +195,21 @@ def reiniciar_programa(
         log.exception("Vigia: falha ao encerrar o pipeline antes de reiniciar")
     cmd = comando or comando_reinicio()
     log.info("Vigia: abrindo nova instância: %s %s (pasta %s)", cmd.programa, " ".join(cmd.argumentos), cmd.pasta)
+    if liberar is not None:
+        try:
+            liberar()
+        except Exception:  # noqa: BLE001
+            log.exception("Vigia: falha ao soltar a trava de instância única")
     try:
         ok = iniciar(cmd)
     except Exception:  # noqa: BLE001
         log.exception("Vigia: falha ao abrir a nova instância")
         ok = False
+    if not ok and retomar is not None:
+        try:
+            retomar()
+        except Exception:  # noqa: BLE001
+            log.exception("Vigia: falha ao retomar a trava de instância única")
     if not ok:
         msg = "Não foi possível reiniciar o programa sozinho. Feche e abra o programa de novo."
         registrar("ERRO", msg)

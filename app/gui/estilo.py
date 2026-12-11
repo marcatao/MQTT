@@ -9,9 +9,9 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from string import Template
 
-from PySide6.QtCore import QTemporaryDir, Qt
-from PySide6.QtGui import QColor, QFont, QFontDatabase, QGuiApplication, QPalette
-from PySide6.QtWidgets import QApplication
+from qtpy.QtCore import QTemporaryDir
+from qtpy.QtGui import QColor, QFont, QFontDatabase, QPalette
+from qtpy.QtWidgets import QApplication
 
 FONTES_INTERFACE = ["Segoe UI Variable Text", "Segoe UI", "Inter", "Noto Sans", "DejaVu Sans"]
 FONTES_MONO = ["Cascadia Mono", "Consolas", "JetBrains Mono", "DejaVu Sans Mono", "Liberation Mono"]
@@ -477,10 +477,9 @@ QMenu::separator { height: 1px; background: $borda; margin: 4px 8px; }
 
 def sistema_esta_escuro() -> bool:
     """True se o sistema (Windows 10/11, macOS, Linux com portal) está no modo escuro."""
-    try:
-        return QGuiApplication.styleHints().colorScheme() == Qt.ColorScheme.Dark
-    except AttributeError:  # Qt < 6.5
-        return False
+    from .compat import sistema_esta_escuro as _escuro  # Qt 6.5+ pelo colorScheme; Qt 5 pelo registro do Windows
+
+    return _escuro()
 
 
 def _paleta_qt(p: Paleta) -> QPalette:

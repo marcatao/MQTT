@@ -13,9 +13,9 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
 
-pytest.importorskip("PySide6")
+pytest.importorskip("qtpy.QtWidgets")
 
-from PySide6.QtCore import QSettings, Qt, Signal  # noqa: E402
+from qtpy.QtCore import QSettings, Qt, Signal  # noqa: E402
 
 from app.config import Config  # noqa: E402
 from app.gui import estilo  # noqa: E402

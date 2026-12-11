@@ -13,7 +13,7 @@ import time
 from datetime import datetime
 
 from paho.mqtt.client import topic_matches_sub
-from PySide6.QtCore import QObject, Signal
+from qtpy.QtCore import QObject, Signal
 
 from app.config import Config, SqlServerConfig
 

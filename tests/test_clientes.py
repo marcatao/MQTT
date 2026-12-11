@@ -10,10 +10,10 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
 
-pytest.importorskip("PySide6")
+pytest.importorskip("qtpy.QtWidgets")
 
-from PySide6.QtCore import QSettings, Qt  # noqa: E402
-from PySide6.QtGui import QColor  # noqa: E402
+from qtpy.QtCore import QSettings, Qt  # noqa: E402
+from qtpy.QtGui import QColor  # noqa: E402
 
 from app.config import Config  # noqa: E402
 from app.gui import estilo  # noqa: E402
@@ -61,7 +61,7 @@ def novo_painel(qapp):
 def destruir(widgets) -> None:
     import gc
 
-    from PySide6.QtCore import QCoreApplication, QEvent
+    from qtpy.QtCore import QCoreApplication, QEvent
 
     for w in widgets:
         w.close()

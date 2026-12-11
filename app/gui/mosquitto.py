@@ -33,9 +33,9 @@ import sys
 import time
 from typing import Callable
 
-from PySide6.QtCore import QEvent, QObject, QProcess, QSettings, QTimer, Qt, Signal
-from PySide6.QtGui import QKeySequence
-from PySide6.QtWidgets import (
+from qtpy.QtCore import QEvent, QObject, QProcess, QSettings, Qt, Signal
+from qtpy.QtGui import QKeySequence
+from qtpy.QtWidgets import (
     QFileDialog,
     QHBoxLayout,
     QLabel,
@@ -47,8 +47,9 @@ from PySide6.QtWidgets import (
 
 from app.config import MosquittoConfig
 
+from .compat import ao_terminar_processo, depois
 from .estilo import fonte_mono
-from .widgets import CaixaConsole, ChipInfo, repolir
+from .widgets import CaixaConsole, ChipInfo, repolir, rodar_em_thread
 
 log = logging.getLogger("app.mosquitto")
 
@@ -256,6 +257,9 @@ class ConsoleMosquitto(QObject):
         self._parando = False
         self._parando_extra = False
         self._encerrado = False
+        self._preparando = False      # fechando os mosquitto.exe anteriores numa thread (ver iniciar)
+        self._cancelar_inicio = False
+        self._a_iniciar: tuple[str, list[str], str] = ("", [], "")
         self.estado = "parado"
         self.texto_estado = "Parado"
         self.codigo_saida: int | None = None
@@ -325,7 +329,7 @@ class ConsoleMosquitto(QObject):
         return self.iniciar()
 
     def iniciar(self) -> bool:
-        if self._encerrado or self.rodando:
+        if self._encerrado or self.rodando or self._preparando:
             return False
         nome, args = separar_comando(self.comando)
         self.saida.emit("prompt", self.prompt())
@@ -339,39 +343,66 @@ class ConsoleMosquitto(QObject):
             return False
         # Mosquitto já aberto (de uma execução anterior do integrador, aberto à mão...) segura a porta 1883 e o novo
         # não sobe: fecha antes (pedido do usuário em 23/11/2026). O comando extra (mosquitto_sub) não é afetado.
+        # tasklist/taskkill (e a espera de até 3 s) rodam numa thread de trabalho: a tela não trava na partida.
         exe = os.path.basename(programa)
-        fechados = (self._fechador or fechar_anteriores)(exe, {p for p in (self.pid,) if p})
+        poupar = {p for p in (self.pid,) if p}
+        fechador = self._fechador or fechar_anteriores
+        self._preparando = True
+        self._cancelar_inicio = False
+        self._a_iniciar = (programa, list(args), self.pasta)
+        self._definir_estado("iniciando", "Iniciando…")
+        rodar_em_thread(lambda: fechador(exe, poupar), self._ao_fechar_anteriores, "mosquitto-anteriores")
+        return True
+
+    @property
+    def preparando(self) -> bool:
+        """Entre o Iniciar e o processo abrir (fechando os mosquitto.exe que já estavam abertos)."""
+        return self._preparando
+
+    def _ao_fechar_anteriores(self, fechados: object, erro: str) -> None:
+        self._preparando = False
+        if self._encerrado:
+            return
+        if self._cancelar_inicio:
+            self._cancelar_inicio = False
+            self._definir_estado("parado", "Parado")
+            return
+        programa, args, pasta = self._a_iniciar
+        exe = os.path.basename(programa)
+        if erro:
+            log.warning("Mosquitto: não consegui conferir se %s já estava aberto: %s", exe, erro)
         if fechados:
             texto = (f"{exe} já estava aberto (PID {', '.join(map(str, fechados))}): fechado antes de iniciar.")
             log.info("Mosquitto: %s", texto)
             self.saida.emit("aviso", texto)
         proc = self._fabrica(self)
         proc.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)  # mosquitto -v escreve no stderr
-        proc.setWorkingDirectory(self.pasta)
+        proc.setWorkingDirectory(pasta)
         proc.setProgram(programa)
         proc.setArguments(args)
         proc.readyReadStandardOutput.connect(lambda p=proc: self._ler(p, self._leitor))
         proc.started.connect(lambda p=proc: self._iniciado(p))
-        proc.finished.connect(lambda codigo, status, p=proc: self._terminou(p, codigo, status))
+        ao_terminar_processo(proc, lambda codigo, status, p=proc: self._terminou(p, codigo, status))
         proc.errorOccurred.connect(lambda erro, p=proc: self._falhou(p, erro))
         self._proc = proc
         self._parando = False
         self._leitor = _Leitor()
         self.codigo_saida = None
-        self._definir_estado("iniciando", "Iniciando…")
-        log.info("Mosquitto: iniciando %s %s (pasta %s)", programa, " ".join(args), self.pasta)
+        log.info("Mosquitto: iniciando %s %s (pasta %s)", programa, " ".join(args), pasta)
         proc.start()
-        return True
 
     def parar(self) -> None:
         """Pede para o Mosquitto parar sem bloquear: terminate e, se em 3 s não saiu, kill."""
+        if self._preparando:  # ainda fechando os anteriores: não chega a abrir
+            self._cancelar_inicio = True
+            return
         proc = self._proc
         if proc is None or not self.rodando:
             return
         self._parando = True
         self._definir_estado("parando", "Parando…")
         proc.terminate()
-        QTimer.singleShot(ESPERA_TERMINAR_MS, self, lambda p=proc: self._matar_se_vivo(p))
+        depois(ESPERA_TERMINAR_MS, self, lambda p=proc: self._matar_se_vivo(p))
 
     def _iniciado(self, proc: QProcess) -> None:
         if proc is not self._proc:
@@ -451,7 +482,7 @@ class ConsoleMosquitto(QObject):
             proc.setArguments([*prefixo, comando])
         proc.readyReadStandardOutput.connect(lambda p=proc: self._ler(p, self._leitor_extra))
         proc.started.connect(lambda p=proc: p.closeWriteChannel())  # sem entrada: quem pedir lê EOF
-        proc.finished.connect(lambda codigo, status, p=proc: self._extra_terminou(p, codigo, status))
+        ao_terminar_processo(proc, lambda codigo, status, p=proc: self._extra_terminou(p, codigo, status))
         proc.errorOccurred.connect(lambda erro, p=proc: self._extra_falhou(p, erro))
         self._extra = proc
         self._parando_extra = False
@@ -468,7 +499,7 @@ class ConsoleMosquitto(QObject):
         self._parando_extra = True
         self.saida.emit("info", "^C")
         proc.terminate()
-        QTimer.singleShot(ESPERA_TERMINAR_MS, self, lambda p=proc: self._matar_se_vivo(p, arvore=True))
+        depois(ESPERA_TERMINAR_MS, self, lambda p=proc: self._matar_se_vivo(p, arvore=True))
 
     def _extra_terminou(self, proc: QProcess, codigo: int, status: QProcess.ExitStatus) -> None:
         self._ler(proc, self._leitor_extra)

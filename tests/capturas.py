@@ -14,8 +14,8 @@ from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtCore import QCoreApplication, QSettings  # noqa: E402
-from PySide6.QtWidgets import QApplication  # noqa: E402
+from qtpy.QtCore import QCoreApplication, QSettings  # noqa: E402
+from qtpy.QtWidgets import QApplication  # noqa: E402
 
 from app.config import Config  # noqa: E402
 from app.gui import estilo  # noqa: E402

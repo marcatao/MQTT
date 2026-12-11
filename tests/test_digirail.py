@@ -726,7 +726,7 @@ def test_bridge_real_sinais_e_metodos_novos(tmp_path, inicio, monkeypatch):
     from functools import partial
 
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-    QtWidgets = pytest.importorskip("PySide6.QtWidgets")
+    QtWidgets = pytest.importorskip("qtpy.QtWidgets")
     from app import bridge as modulo_bridge
 
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])

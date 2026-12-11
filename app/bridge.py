@@ -1,7 +1,7 @@
 """Adaptador core ↔ GUI: os eventos do ``Pipeline`` viram Signals do Qt.
 
-Único arquivo do lado do core que importa PySide6. Os sinais são emitidos de threads do core; como o
-``PipelineBridge`` vive na thread da GUI, o Qt entrega os sinais lá (conexão enfileirada automática).
+Único arquivo do lado do core que importa Qt (via qtpy: PySide6 ou PyQt5). Os sinais são emitidos de threads do
+core; como o ``PipelineBridge`` vive na thread da GUI, o Qt entrega os sinais lá (conexão enfileirada automática).
 """
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ import threading
 from dataclasses import replace
 from datetime import datetime
 
-from PySide6.QtCore import QObject, Signal
+from qtpy.QtCore import QObject, Signal
 
 from app.config import Config, SqlServerConfig
 from app.core import sql_conexao

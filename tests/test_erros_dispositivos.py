@@ -314,7 +314,7 @@ def test_falha_ao_gravar_arquivo_avisa_uma_vez_e_segue(montar, tmp_path):
 
 def test_bridge_real_emite_dispositivo_e_erro(tmp_path):
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-    QtWidgets = pytest.importorskip("PySide6.QtWidgets")
+    QtWidgets = pytest.importorskip("qtpy.QtWidgets")
     from app.bridge import PipelineBridge
 
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])

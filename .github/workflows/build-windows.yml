@@ -52,6 +52,41 @@ jobs:
         shell: pwsh
         run: Compress-Archive -Path dist/MQTT-SQLServer/* -DestinationPath MQTT-SQLServer-windows.zip
 
+      # ----- Variante Windows Server 2016 (Qt 5.15 / PyQt5): o Qt 6 exige Windows 10 1809+ -----
+      - name: Instalar dependências (Windows Server 2016, venv sem PySide6)
+        run: |
+          python -m venv .venv-server2016
+          .venv-server2016\Scripts\python -m pip install --upgrade pip
+          .venv-server2016\Scripts\python -m pip install -r requirements-dev-server2016.txt
+
+      - name: Testes (Windows Server 2016, PyQt5)
+        env:
+          QT_API: pyqt5
+          QT_QPA_PLATFORM: offscreen
+        run: .venv-server2016\Scripts\python -m pytest -q
+
+      - name: Gerar o executável (Windows Server 2016)
+        shell: cmd
+        run: build_exe.bat server2016
+
+      - name: Conferir que a variante não leva o Qt 6
+        shell: pwsh
+        run: |
+          if (Get-ChildItem -Recurse dist-server2016 -Include Qt6Core.dll, shiboken6*.dll) { throw "Qt 6 dentro da variante Server 2016" }
+          if (-not (Get-ChildItem -Recurse dist-server2016 -Filter Qt5Core.dll)) { throw "Qt5Core.dll ausente na variante Server 2016" }
+          if (-not (Test-Path dist-server2016/MQTT-SQLServer/MQTT-SQLServer.exe)) { throw "MQTT-SQLServer.exe ausente" }
+
+      - name: Publicar o executável (Windows Server 2016)
+        uses: actions/upload-artifact@v4
+        with:
+          name: MQTT-SQLServer-windows-server2016
+          path: dist-server2016/MQTT-SQLServer/
+          retention-days: 30
+
+      - name: Compactar (Windows Server 2016)
+        shell: pwsh
+        run: Compress-Archive -Path dist-server2016/MQTT-SQLServer/* -DestinationPath MQTT-SQLServer-windows-server2016.zip
+
       - name: Publicar em Releases
         uses: softprops/action-gh-release@v2
         with:
@@ -60,7 +95,20 @@ jobs:
           target_commitish: ${{ github.sha }}
           make_latest: true
           body: |
-            Versão de teste gerada a partir de `${{ github.ref_name }}` (${{ github.sha }}).
-            Baixe **MQTT-SQLServer-windows.zip**, descompacte e abra `MQTT-SQLServer.exe`.
-            Requer o ODBC Driver 18 (ou 17) for SQL Server no computador.
-          files: MQTT-SQLServer-windows.zip
+            Versão gerada a partir de `${{ github.ref_name }}` (${{ github.sha }}).
+
+            **Qual arquivo baixar**
+
+            | Computador | Arquivo |
+            | --- | --- |
+            | Windows 10 (1809 ou mais novo) e Windows 11 | **MQTT-SQLServer-windows.zip** |
+            | Windows Server 2016 (ou Windows 10 1607/1703) | **MQTT-SQLServer-windows-server2016.zip** |
+
+            Os dois têm o mesmo programa (`MQTT-SQLServer.exe`) e as mesmas configurações e senhas salvas; a versão
+            Server 2016 usa o Qt 5.15, porque o Qt 6 não abre no Windows Server 2016 ("DLL load failed while importing
+            QtCore"). O título da janela mostra "(Server 2016)" nessa versão.
+
+            Descompacte e abra `MQTT-SQLServer.exe`. Requer o ODBC Driver 18 (ou 17) for SQL Server no computador.
+          files: |
+            MQTT-SQLServer-windows.zip
+            MQTT-SQLServer-windows-server2016.zip

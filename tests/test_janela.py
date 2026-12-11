@@ -8,10 +8,10 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
 
-pytest.importorskip("PySide6")
+pytest.importorskip("qtpy.QtWidgets")
 
-from PySide6.QtCore import QCoreApplication, QSettings  # noqa: E402
-from PySide6.QtWidgets import QApplication  # noqa: E402
+from qtpy.QtCore import QCoreApplication, QSettings  # noqa: E402
+from qtpy.QtWidgets import QApplication  # noqa: E402
 
 from app.config import Config  # noqa: E402
 from app.gui.janela import JanelaPrincipal, validar_broker, validar_topico  # noqa: E402
@@ -223,3 +223,15 @@ def test_versao_depois_do_nome_do_programa():
 
     assert titulo_com_versao("v0.1.23") == "Integrador Alumbra MQTT + SQL + Mosquitto v0.1.23"
     assert titulo_com_versao("") == "Integrador Alumbra MQTT + SQL + Mosquitto"
+
+
+def test_variante_server_2016_no_titulo():
+    """build_exe.bat server2016 grava VARIANTE = "Server 2016" em app/variante.py; no repositório fica vazia."""
+    from app import variante
+    from app.gui.janela import titulo_com_versao
+
+    assert variante.VARIANTE == "" and variante.QT_API == "pyside6"  # o repositório guarda a versão normal
+    assert (titulo_com_versao("v0.1.40", "Server 2016")
+            == "Integrador Alumbra MQTT + SQL + Mosquitto v0.1.40 (Server 2016)")
+    assert titulo_com_versao("", "Server 2016") == "Integrador Alumbra MQTT + SQL + Mosquitto (Server 2016)"
+    assert titulo_com_versao("v0.1.40", "") == "Integrador Alumbra MQTT + SQL + Mosquitto v0.1.40"

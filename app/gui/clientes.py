@@ -44,7 +44,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Callable, Iterable
 
-from PySide6.QtCore import (
+from qtpy.QtCore import (
     QAbstractTableModel,
     QEvent,
     QPoint,
@@ -57,8 +57,8 @@ from PySide6.QtCore import (
     Qt,
     Signal,
 )
-from PySide6.QtGui import QColor, QFont, QFontMetrics, QIcon, QPainter, QPen, QPixmap, QPolygonF
-from PySide6.QtWidgets import (
+from qtpy.QtGui import QColor, QFont, QFontMetrics, QIcon, QPainter, QPen, QPixmap, QPolygonF
+from qtpy.QtWidgets import (
     QAbstractItemView,
     QApplication,
     QCheckBox,
@@ -769,6 +769,10 @@ class ModeloClientes(QAbstractTableModel):
         self.saida_reinicio = 1                       # [reinicio] saida (só para os textos)
         self.reinicios: dict[str, EstadoReinicio] = {}  # device_id → último Reiniciar
         self._icone_aviso: QIcon | None = None
+        # Janela minimizada: as mudanças de DADOS não são repassadas à tabela (nem refiltradas) a cada evento; só
+        # marcam "sujo" e a tabela se atualiza de uma vez ao restaurar. ESTRUTURA (linha nova) sempre passa.
+        self.pausado = False
+        self.sujo = False
 
     # ----- atualização -----
     def aplicar(self, mudanca: int) -> None:
@@ -779,11 +783,17 @@ class ModeloClientes(QAbstractTableModel):
             self.atualizar_tudo()
 
     def atualizar_tudo(self) -> None:
+        if self.pausado:
+            self.sujo = True
+            return
         if self.registro.linhas:
             self.dataChanged.emit(self.index(0, 0), self.index(len(self.registro.linhas) - 1, len(COLUNAS) - 1))
 
     def definir_macs(self, macs: dict[str, str]) -> None:
         self.macs = dict(macs)
+        if self.pausado:
+            self.sujo = True
+            return
         if self.registro.linhas:
             fim = len(self.registro.linhas) - 1
             self.dataChanged.emit(self.index(0, COL_MAC), self.index(fim, COL_MAC))
@@ -819,6 +829,9 @@ class ModeloClientes(QAbstractTableModel):
         return self._icone_aviso
 
     def atualizar_dispositivo(self, device_id: str) -> None:
+        if self.pausado:
+            self.sujo = True
+            return
         for linha, c in enumerate(self.registro.linhas):
             if c.nome == device_id:
                 self.dataChanged.emit(self.index(linha, 0), self.index(linha, len(COLUNAS) - 1))
@@ -1290,7 +1303,7 @@ class ConsultaArp(QObject):
 def enderecos_locais() -> set[str]:
     """IPs deste computador (para mostrar "este computador" no lugar do MAC)."""
     try:
-        from PySide6.QtNetwork import QNetworkInterface
+        from qtpy.QtNetwork import QNetworkInterface
 
         return {normalizar_ip(a.toString()) for a in QNetworkInterface.allAddresses()}
     except Exception:  # noqa: BLE001
@@ -1493,9 +1506,27 @@ class PainelClientes(QWidget):
     # O MAC e os botões nunca aparecem cortados (Ação: "Zerar" + "Tópicos"; Reiniciar: "Aguardando voltar…").
     LARGURA_MIN = {COL_MAC: 124, COL_ACAO: 68, COL_REINICIO: 156}
 
+    def definir_pausado(self, pausado: bool) -> None:
+        """Janela minimizada (True): não redesenha a tabela a cada evento. Ao restaurar (False), se algo mudou,
+        refiltra, repinta e reajusta as colunas de uma vez. Os dados e as regras continuam sendo processados."""
+        pausado = bool(pausado)
+        if pausado == self.modelo.pausado:
+            return
+        self.modelo.pausado = pausado
+        if pausado or not self.modelo.sujo:
+            return
+        self.modelo.sujo = False
+        self.filtro.invalidate()
+        self.modelo.atualizar_tudo()
+        self._ajustar_colunas()
+        self._atualizar_vazio()
+
     def _ajustar_colunas(self, *_args) -> None:
         """Ajusta ao conteúdo (cabeçalho incluso), com teto por coluna; se ainda não couber na largura visível,
         as colunas de `ENCOLHIVEIS` cedem espaço para o botão Reiniciar (última coluna) ficar visível."""
+        if self.modelo.pausado:
+            self.modelo.sujo = True
+            return
         cab = self.tabela.horizontalHeader()
         fonte = QFont(cab.font())
         fonte.setPointSizeF(8)  # a do QSS do cabeçalho

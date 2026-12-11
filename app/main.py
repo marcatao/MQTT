@@ -3,7 +3,11 @@
 Por padrão inicia o Mosquitto local (`[mosquitto] iniciar_automaticamente`, aba Mosquitto) e conecta sozinho ao
 abrir (`[inicio] conectar_automaticamente = true` no config.toml).
 
-    --auto-conectar   força a conexão automática mesmo com a opção desligada (usado pelo vigia ao reiniciar)
+    --auto-conectar   força a conexão automática mesmo com a opção desligada (usado pelo vigia ao reiniciar e
+                      pela opção "Iniciar junto com o Windows")
+
+Uma instância só por usuário (app/gui/instancia_unica.py): aberto de novo, o programa mostra a janela que já está
+aberta e sai.
 """
 from __future__ import annotations
 
@@ -12,14 +16,17 @@ import logging
 import sys
 from logging.handlers import RotatingFileHandler
 
-from PySide6.QtCore import QSettings, QTimer, Qt
-from PySide6.QtGui import QGuiApplication
-from PySide6.QtWidgets import QApplication
+import app as _pacote_app  # noqa: F401 - define QT_API (app/__init__.py) antes do primeiro import do qtpy; no .exe este
+# arquivo roda como script, sem passar pelo pacote
+from qtpy import QT_VERSION
+from qtpy.QtCore import QSettings
+from qtpy.QtWidgets import QApplication
 
 from app.bridge import PipelineBridge
 from app.config import Config, carregar, pasta_base
-from app.gui import estilo
+from app.gui import compat, estilo
 from app.gui.janela import APLICACAO, ORGANIZACAO, TITULO, JanelaPrincipal
+from app.gui.instancia_unica import InstanciaUnica, garantir_unica
 from app.gui.recursos import icone_app
 from app.gui.vigia import ARG_AUTO
 
@@ -82,7 +89,7 @@ def montar_janela(argv: list[str], config: Config | None = None, bridge_cls=Pipe
         origem = f"reinício ({ARG_AUTO})" if args.auto_conectar else "[inicio] conectar_automaticamente"
         logging.getLogger("app.main").info("Conexão automática ao abrir (%s): usando os valores salvos.", origem)
         reinicio = args.auto_conectar
-        QTimer.singleShot(ATRASO_AUTO_MS, janela, lambda: janela.auto_conectar(reinicio=reinicio))
+        compat.depois(ATRASO_AUTO_MS, janela, lambda: janela.auto_conectar(reinicio=reinicio))
     return janela
 
 
@@ -90,17 +97,30 @@ def main(argv: list[str] | None = None) -> int:
     argv = list(argv if argv is not None else sys.argv)
     _preparar_windows()
     _configurar_log_arquivo()
-    QGuiApplication.setHighDpiScaleFactorRoundingPolicy(Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
+    compat.instalar_excepthook()  # exceção num slot vai para o log (no PyQt5, sem isso, o programa abortaria)
+    compat.preparar_dpi()
     app = QApplication(argv)
     app.setOrganizationName(ORGANIZACAO)
     app.setApplicationName(APLICACAO)  # identificador do QSettings: não muda com o título
     app.setApplicationDisplayName(TITULO)
+
+    # Uma instância só: aberto de novo, mostra a janela que já está aberta e sai. Com --auto-conectar (reinício do
+    # vigia ou início com o Windows) espera a anterior soltar a trava.
+    instancia = InstanciaUnica()
+    if not garantir_unica(instancia, reinicio=ler_argumentos(argv).auto_conectar):
+        return 0
+    logging.getLogger("app.main").info("Qt: %s (%s).", compat.API or "?", QT_VERSION)
+
     app.setWindowIcon(icone_app())
     app.setStyle("Fusion")
     app.setFont(estilo.fonte_interface())
 
-    janela = montar_janela(argv)  # noqa: F841 - mantém a referência viva até o fim do exec()
-    return app.exec()
+    janela = montar_janela(argv)
+    janela.definir_instancia(instancia)
+    try:
+        return app.exec()
+    finally:
+        instancia.liberar()
 
 
 if __name__ == "__main__":

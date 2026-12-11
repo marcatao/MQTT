@@ -10,9 +10,9 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import QByteArray, QRectF, Qt
-from PySide6.QtGui import QIcon, QImage, QPainter, QPixmap
-from PySide6.QtSvg import QSvgRenderer
+from qtpy.QtCore import QByteArray, QRectF, Qt
+from qtpy.QtGui import QIcon, QImage, QPainter, QPixmap
+from qtpy.QtSvg import QSvgRenderer
 
 ICONE_SVG = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <defs>
@@ -95,7 +95,7 @@ def salvar_ico(destino: Path) -> Path:
 
 
 if __name__ == "__main__":
-    from PySide6.QtGui import QGuiApplication
+    from qtpy.QtGui import QGuiApplication
 
     _app = QGuiApplication(sys.argv[:1])
     caminho = salvar_ico(Path(sys.argv[1] if len(sys.argv) > 1 else "build/icone.ico"))

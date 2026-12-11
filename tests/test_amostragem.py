@@ -376,7 +376,7 @@ def test_gravacao_ok_emitida_no_commit(montar, inicio):
 
 def test_bridge_emite_os_tres_sinais(tmp_path, inicio, monkeypatch):
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-    QtWidgets = pytest.importorskip("PySide6.QtWidgets")
+    QtWidgets = pytest.importorskip("qtpy.QtWidgets")
     from app import bridge as modulo_bridge
 
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])

@@ -29,7 +29,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from typing import Any, Callable
 
-from PySide6.QtCore import (
+from qtpy.QtCore import (
     QAbstractTableModel,
     QDate,
     QModelIndex,
@@ -41,8 +41,8 @@ from PySide6.QtCore import (
     Qt,
     Signal,
 )
-from PySide6.QtGui import QColor, QFont, QFontMetrics, QIcon, QPainter, QPen, QPixmap, QPolygonF
-from PySide6.QtWidgets import (
+from qtpy.QtGui import QColor, QFont, QFontMetrics, QIcon, QPainter, QPen, QPixmap, QPolygonF
+from qtpy.QtWidgets import (
     QAbstractItemView,
     QDateEdit,
     QDialog,
@@ -802,6 +802,8 @@ class PainelApontamentos(QWidget):
         self.campo_minutos.valueChanged.connect(lambda _v: self._timer_periodicidade.start())
         self.campo_minutos.editingFinished.connect(self._aplicar_se_pendente)
 
+        self._pausado = False          # janela minimizada: colunas remedidas só ao restaurar
+        self._colunas_sujas = False
         self._timer_limite = QTimer(self)  # rede de segurança do "Executando…"
         self._timer_limite.setSingleShot(True)
         self._timer_limite.setInterval(TEMPO_LIMITE_EXECUTAR_MS)
@@ -1045,7 +1047,17 @@ class PainelApontamentos(QWidget):
         self.vazio.setText(texto)
         self.pilha.setCurrentWidget(self.vazio)
 
+    def definir_pausado(self, pausado: bool) -> None:
+        """Janela minimizada (True): o ciclo atualiza os dados mas não remede as colunas; ao restaurar, remede."""
+        self._pausado = bool(pausado)
+        if not self._pausado and self._colunas_sujas:
+            self._colunas_sujas = False
+            self._ajustar_colunas()
+
     def _ajustar_colunas(self) -> None:
+        if getattr(self, "_pausado", False):
+            self._colunas_sujas = True
+            return
         cab = self.tabela.horizontalHeader()
         fonte = QFont(cab.font())
         fonte.setPointSizeF(8)
