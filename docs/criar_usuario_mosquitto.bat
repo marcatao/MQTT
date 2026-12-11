@@ -34,6 +34,11 @@ set /p "MAIS=Criar outro usuario? (S/N): "
 if /i "%MAIS%"=="S" goto novo
 
 :fim
+REM O integrador roda como usuario comum: precisa LER o passwd e GRAVAR na pasta data (persistencia).
+REM *S-1-5-32-545 = grupo Usuarios (nome muda com o idioma do Windows).
+if exist "%PASTA%\passwd" icacls "%PASTA%\passwd" /grant *S-1-5-32-545:R >nul && echo Permissao de leitura do passwd liberada para Usuarios.
+if not exist "%PASTA%\data" mkdir "%PASTA%\data"
+icacls "%PASTA%\data" /grant *S-1-5-32-545:(OI)(CI)M >nul && echo Permissao de gravacao da pasta data liberada para Usuarios.
 echo.
 echo Usuarios no arquivo:
 for /f "tokens=1 delims=:" %%u in ('type "%PASTA%\passwd" 2^>nul') do echo   - %%u
