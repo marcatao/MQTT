@@ -560,6 +560,14 @@ Especificação completa em `docs/apontamentos_reais.md` (fonte da verdade; cód
 - Leveza: `fechar_anteriores` fora da thread da GUI, timers de lote só quando há linhas, tabelas não redesenham com a
   janela minimizada (atualizam ao restaurar).
 
+### Implantação no Windows Server 2016 (validada pelo usuário em 11/12/2026)
+
+- Funcionou com: v0.1.36 (zip Server 2016); Mosquitto 2.1.4 em `C:\Program Files\Mosquitto` com `listener 1883`,
+  `allow_anonymous false` e `password_file`; leitura do `passwd` e gravação de `data\` liberadas ao grupo Usuários
+  (`icacls ... *S-1-5-32-545`, feito por `docs/criar_usuario_mosquitto.bat`; sem isso o Mosquitto sai com código 13
+  "Unable to open pwfile"); regra de entrada TCP 1883 no firewall do Windows; DigiRail apontando para o IP do servidor
+  (desligar/ligar depois de mudar o broker).
+
 ## Pendências conhecidas
 
 - Índice único `(device_id, ts_unix)` na IOT001 (opcional, decidir com o usuário).
