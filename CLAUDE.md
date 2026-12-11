@@ -568,6 +568,14 @@ Especificação completa em `docs/apontamentos_reais.md` (fonte da verdade; cód
   "Unable to open pwfile"); regra de entrada TCP 1883 no firewall do Windows; DigiRail apontando para o IP do servidor
   (desligar/ligar depois de mudar o broker).
 
+### Colunas da aba Clientes e status sem o mosquitto -v (decidido com o usuário em 11/12/2026)
+
+- Visíveis por padrão: Nome, Máquina, Status, Há quanto tempo, Último envio, Wi-Fi, Fila, IP, Nº série, Firmware,
+  Diagnóstico, Ação e Reiniciar; escondidas só MAC, Tópico e Mensagens (`OCULTAS_PADRAO`). Quem já salvou a escolha no
+  menu Colunas continua com a dele. Em 1440 px a tabela pode rolar na horizontal.
+- Sem a saída do `mosquitto -v` (ex.: `log_dest file` sem `log_dest stderr` no mosquitto.conf), um aparelho com
+  leitura de contagem há até 2 min aparece como **Conectado** (`ModeloClientes.status`).
+
 ## Pendências conhecidas
 
 - Índice único `(device_id, ts_unix)` na IOT001 (opcional, decidir com o usuário).

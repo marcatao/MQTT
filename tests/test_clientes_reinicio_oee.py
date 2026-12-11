@@ -441,5 +441,11 @@ def test_colunas_cabem_em_1440(janela):
     painel._ajustar_colunas()
     cab = painel.tabela.horizontalHeader()
     total = sum(cab.sectionSize(c) for c in range(cab.count()) if not painel.tabela.isColumnHidden(c))
+    # Desde a v0.1.37 (pedido do usuário) Fila, série, firmware, diagnóstico e último envio aparecem por padrão: em
+    # 1440 px a tabela pode rolar na horizontal; escondendo essas colunas, volta a caber.
+    from app.gui import clientes as cl
+    for col in (cl.COL_ULTIMO, cl.COL_SERIE, cl.COL_FIRMWARE, cl.COL_FILA, cl.COL_DIAG):
+        painel.definir_coluna_visivel(col, False)
+    painel._ajustar_colunas()
+    total = sum(cab.sectionSize(c) for c in range(cab.count()) if not painel.tabela.isColumnHidden(c))
     assert total <= painel.tabela.viewport().width() + 1
-    assert not painel.tabela.horizontalScrollBar().isVisible()

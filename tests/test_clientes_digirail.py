@@ -21,7 +21,7 @@ from app.gui.clientes import (  # noqa: E402
     COL_ACAO,
     COL_DIAG,
     COL_FILA,
-    COL_FIRMWARE,
+    COL_FIRMWARE, COL_MAC,
     COL_IP,
     COL_NOME,
     COL_SERIE,
@@ -419,11 +419,12 @@ def test_ordenacao_mantem_o_botao_na_linha_certa(janela):
 def test_colunas_ocultas_pelo_menu_e_lembradas(janela, tmp_path):
     j, _bridge = janela()
     painel = j.painel_clientes
-    assert painel.tabela.isColumnHidden(COL_ULTIMO)  # oculta por padrão
+    assert painel.tabela.isColumnHidden(COL_MAC)  # oculta por padrão
+    assert not painel.tabela.isColumnHidden(COL_ULTIMO)  # visível por padrão desde a v0.1.37
     menu = painel._montar_menu_colunas()
     acoes = {a.text(): a for a in menu.actions()}
     assert not acoes["Nome"].isEnabled() and not acoes["Ação"].isEnabled()
-    assert painel.tabela.isColumnHidden(COL_FIRMWARE) and not painel.tabela.isColumnHidden(COL_WIFI)
+    assert not painel.tabela.isColumnHidden(COL_FIRMWARE) and not painel.tabela.isColumnHidden(COL_WIFI)
     acoes["Wi-Fi"].setChecked(False)
     acoes["Firmware"].setChecked(True)
     assert painel.tabela.isColumnHidden(COL_WIFI) and not painel.tabela.isColumnHidden(COL_FIRMWARE)

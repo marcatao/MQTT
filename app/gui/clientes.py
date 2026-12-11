@@ -155,7 +155,8 @@ ROTULOS_CURTOS = {COL_FILA: "Fila"}
 # nome), Firmware (dica do nº de série) — e Mensagens. O menu "Colunas" (ou clique direito no cabeçalho) as mostra.
 # Desde a v0.1.19 (Máquina e Reiniciar) também o Nº série, a Fila no aparelho e o Diagnóstico: a dica do Nome mostra
 # série/firmware, as leituras guardadas no aparelho e o diagnóstico sem resposta.
-OCULTAS_PADRAO = (COL_ULTIMO, COL_MAC, COL_TOPICO, COL_MENSAGENS, COL_FIRMWARE, COL_SERIE, COL_FILA, COL_DIAG)
+# Desde a v0.1.37 (pedido do usuário em 11/12/2026) só MAC, Tópico e Mensagens ficam escondidos por padrão.
+OCULTAS_PADRAO = (COL_MAC, COL_TOPICO, COL_MENSAGENS)
 # Exportação CSV: as 8 colunas originais na ordem de sempre, o client id e depois as do diagnóstico (formato
 # estável: planilhas do usuário dependem dele; a Máquina não entra).
 COLUNAS_CSV = tuple(range(COL_MENSAGENS + 1))
@@ -843,6 +844,15 @@ class ModeloClientes(QAbstractTableModel):
     def idade(self, c: Cliente) -> float | None:
         return None if not c.ultimo_envio else max(0.0, self._relogio() - c.ultimo_envio)
 
+    def status(self, c: Cliente) -> str:
+        """Status do Mosquitto; sem a saída do `mosquitto -v` (ex.: `log_dest file` no mosquitto.conf), um
+        aparelho com leitura de contagem há até LIMITE_ATRASO_S conta como Conectado."""
+        if c.status == SEM_VALOR and not c.so_oee:
+            idade = self.idade(c)
+            if idade is not None and idade <= LIMITE_ATRASO_S:
+                return "Conectado"
+        return c.status
+
     def ip(self, c: Cliente) -> str | None:
         """IP do Mosquitto; sem ele, o `ipv4` do diagnóstico do aparelho."""
         if c.ip:
@@ -952,7 +962,7 @@ class ModeloClientes(QAbstractTableModel):
         if coluna == COL_TOPICO:
             return c.topico or SEM_VALOR
         if coluna == COL_STATUS:
-            return c.status
+            return self.status(c)
         if coluna == COL_MENSAGENS:
             return SEM_VALOR if c.mensagens is None else LOCALE_BR.toString(int(c.mensagens))
         if coluna in (COL_SERIE, COL_FIRMWARE, COL_WIFI, COL_FILA, COL_DIAG):
@@ -999,7 +1009,7 @@ class ModeloClientes(QAbstractTableModel):
             return self._dica(c, col)
         if papel == PAPEL_PILULA and col == COL_STATUS:
             return {"Conectado": "sucesso", "Assinante": "destaque", "Desconectado": "neutro",
-                    STATUS_OEE: "neutro"}.get(c.status)
+                    STATUS_OEE: "neutro"}.get(self.status(c))
         if papel == PAPEL_PILULA_TEXTO and col == COL_STATUS and c.so_oee:
             return PILULA_OEE[0]
         if papel == PAPEL_PILULA_SELO and col == COL_STATUS and c.so_oee:
@@ -1051,7 +1061,7 @@ class ModeloClientes(QAbstractTableModel):
         if col in (COL_ACAO, COL_REINICIO):
             return f"{self.texto(c, col)}|{c.nome_exibido}".casefold()
         if col == COL_STATUS:  # ao vivo antes do cadastro OEE
-            return f"{'1' if c.so_oee else '0'}{c.status}".casefold()
+            return f"{'1' if c.so_oee else '0'}{self.status(c)}".casefold()
         return self.texto(c, col).casefold()
 
     def _cor(self, c: Cliente, col: int) -> QColor | None:

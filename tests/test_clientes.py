@@ -190,7 +190,7 @@ def test_lista_sem_mosquitto_so_nome_topico_e_envio(novo_painel):
     assert linha[COL_TOPICO] == "NOVUS/Teste_Alumbra/events"
     assert linha[COL_ULTIMO] == datetime.fromtimestamp(T0 - 3).strftime("%d/%m/%Y %H:%M:%S")
     assert linha[COL_HA] == "há 3 s"
-    assert (linha[COL_IP], linha[COL_MAC], linha[COL_STATUS], linha[COL_MENSAGENS]) == ("—", "—", "—", "—")
+    assert (linha[COL_IP], linha[COL_MAC], linha[COL_STATUS], linha[COL_MENSAGENS]) == ("—", "—", "Conectado", "—")  # leitura recente
     assert painel.chip_enviando.texto() == "1 dispositivo enviando"
 
 
@@ -364,3 +364,21 @@ def test_janela_liga_mosquitto_e_bridge_na_aba_clientes(janela):
     bridge.emitir_dispositivo("Teste_Alumbra", "NOVUS/Teste_Alumbra/a")
     assert esperar(lambda: any(l[COL_NOME] == "Teste_Alumbra" for l in j.painel_clientes.linhas_visiveis()))
     assert esperar(lambda: any(l[COL_MAC] == "AA:BB:CC:DD:EE:FF" for l in j.painel_clientes.linhas_visiveis()), 4)
+
+
+def test_colunas_do_diagnostico_visiveis_por_padrao():
+    """v0.1.37: Fila, Nº série, Firmware, Diagnóstico e Último envio aparecem sem precisar do menu Colunas."""
+    from app.gui import clientes as cl
+    assert set(cl.OCULTAS_PADRAO) == {cl.COL_MAC, cl.COL_TOPICO, cl.COL_MENSAGENS}
+
+
+def test_status_conectado_pelas_leituras_sem_mosquitto():
+    """Sem a saída do mosquitto -v, leitura recente conta como Conectado; antiga continua "—"."""
+    from app.gui import clientes as cl
+    agora = 1_000_000.0
+    modelo = cl.ModeloClientes(cl.RegistroClientes(), relogio=lambda: agora)
+    c = cl.Cliente(chave="dispositivo:Injetora01", nome="Injetora01")
+    c.ultimo_envio = agora - 10
+    assert modelo.status(c) == "Conectado"
+    c.ultimo_envio = agora - cl.LIMITE_ATRASO_S - 1
+    assert modelo.status(c) == cl.SEM_VALOR
