@@ -114,6 +114,7 @@ pronto para baixar. O número vem da contagem de builds do GitHub, por isso algu
 
 | Versão | Data | Principais melhorias |
 | --- | --- | --- |
+| **v0.1.36** | 11/12/2026 | **Versão para Windows Server 2016**: cada release traz também o `MQTT-SQLServer-windows-server2016.zip` (o Windows Server 2016 não abria o programa: "DLL load failed while importing QtCore"); mesmo programa e regras. Nova caixa **Iniciar junto com o Windows** no cabeçalho. Abrir o programa de novo só traz a janela aberta para a frente (uma instância só). Mais leve com a janela minimizada. |
 | **v0.1.35** | 09/12/2026 | **Motivo do operador não volta mais para 98**: apontamento do IoT que alguém editou no portal ou no app (ex.: 98 trocado por Setup) mantém a legenda dele; antes, se o trecho recalculado começasse um segundo diferente, o integrador devolvia 98. Só o **Recalcular** refaz esses apontamentos. |
 | **v0.1.34** | 01/12/2026 | **Broker com usuário e senha**: o cartão Broker MQTT ganhou **Usuário**, **Senha** e **Lembrar senha** (a senha fica só no Gerenciador de Credenciais do Windows). Necessário quando o Mosquitto tem `allow_anonymous false`; vale também na conexão automática e no reinício do vigia. Em branco = conexão anônima, como antes. |
 | **v0.1.33** | 25/11/2026 | **Até 3 turnos por dia**: o integrador lê os turnos do cadastro da máquina no portal e o intervalo entre turnos (ex.: almoço entre o turno 1 e o 2) vira **96 Fora de turno**, sem contar como parada. Sem turnos no cadastro, vale a jornada antiga. |
